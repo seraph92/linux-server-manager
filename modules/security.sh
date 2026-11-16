@@ -139,7 +139,9 @@ handle_security_key() {
             with_normal_term bash -c "echo '=== [최근 로그인 성공 이력 (last -n 15)] ==='; last -n 15 2>/dev/null; echo ''; echo '=== [최근 인증 실패 로그 (journalctl / auth.log)] ==='; journalctl -t sshd -t sudo --no-pager -n 30 2>/dev/null | grep -iE 'fail|invalid|error|sudo' || tail -n 25 /var/log/auth.log 2>/dev/null"
             ;;
         f)
-            with_normal_term bash -c "echo '=== [1. /etc 내 World-Writable(누구나 수정 가능한) 위험 파일 검색] ==='; find /etc -maxdepth 2 -perm -0002 -type f 2>/dev/null || echo '발견되지 않음'; echo ''; echo '=== [2. 주요 SUID root 바이너리 목록 (상위 25개)] ==='; find /usr/bin /usr/sbin -perm -4000 -user root 2>/dev/null | head -n 25; echo ''; echo '=== [3. 패스워드 없는 계정 확인 (/etc/shadow)] ==='; sudo awk -F: '(\$2 == \"\" || \$2 == \"!\") {print \$1, \$2}' /etc/shadow 2>/dev/null | head -n 20"
+            if ensure_sudo; then
+                with_normal_term run_privileged_sh "echo '=== [1. /etc 내 World-Writable(누구나 수정 가능한) 위험 파일 검색] ==='; find /etc -maxdepth 2 -perm -0002 -type f 2>/dev/null || echo '발견되지 않음'; echo ''; echo '=== [2. 주요 SUID root 바이너리 목록 (상위 25개)] ==='; find /usr/bin /usr/sbin -perm -4000 -user root 2>/dev/null | head -n 25; echo ''; echo '=== [3. 패스워드 미설정/잠금 계정 확인 (/etc/shadow)] ==='; awk -F: '(\$2 == \"\" || \$2 == \"!\") {print \$1, \$2}' /etc/shadow 2>/dev/null | head -n 20"
+            fi
             ;;
         w)
             local report_file="${BASE_DIR}/security-report-$(date +%Y%m%d-%H%M%S).txt"

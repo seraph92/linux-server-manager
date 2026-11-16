@@ -49,7 +49,6 @@ buf_line() {
 }
 
 buf_flush() {
-    # Clear to bottom of screen after frame content
     printf "%b\033[J" "$FRAME_BUF"
 }
 
@@ -113,20 +112,25 @@ draw_top_bar() {
     host_name=$(hostname 2>/dev/null || echo "linux-server")
     local now_str
     now_str=$(date '+%Y-%m-%d %H:%M:%S')
-    local user_badge="${C_GREEN}● root${C_RESET}"
-    if (( EUID != 0 )); then
-        user_badge="${C_YELLOW}● ${USER:-user} (sudo)${C_RESET}"
+    local user_badge
+    if (( EUID == 0 )); then
+        user_badge="${C_GREEN}● root${C_RESET}"
+    elif has_sudo_access; then
+        user_badge="${C_GREEN}🔓 ${USER:-user} (sudo 인증됨)${C_RESET}"
+    else
+        user_badge="${C_YELLOW}🔒 ${USER:-user} (A키: sudo 인증)${C_RESET}"
     fi
 
-    buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} 🐧 LSM (Linux Server Manager) ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ User: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
+    buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} 🐧 LSM (Linux Server Manager) ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ 권한: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
 
     local tabs=(
-        "1:대시보드(Overview)"
-        "2:서비스/프로세스(Svc/Proc)"
-        "3:로그뷰어(Logs)"
-        "4:네트워크/방화벽(Net/FW)"
-        "5:도커(Docker)"
-        "6:보안점검(Security)"
+        "1:대시보드"
+        "2:서비스/프로세스"
+        "3:로그뷰어"
+        "4:네트워크/방화벽"
+        "5:도커"
+        "6:패키지관리"
+        "7:보안점검"
     )
 
     local tab_line=""
@@ -154,7 +158,7 @@ draw_bottom_bar() {
         draw_hr "─" "$C_GRAY"
     fi
     FRAME_BUF+="\033[${TERM_LINES};1H"
-    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-6/Tab]${C_WHITE}탭 ${C_CYAN}[g]${C_WHITE}빠른메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
+    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-7/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo인증 ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
 }
 
 # Prompt user for single line input at the bottom of the screen
@@ -175,6 +179,45 @@ prompt_input() {
     stty -echo -icanon </dev/tty 2>/dev/null || true
     tput civis >/dev/tty 2>/dev/null || true
     printf "%s" "$result"
+}
+
+# Masked password input inside TUI bottom bar (supports Backspace & ESC to cancel)
+prompt_password() {
+    local prompt_label="$1"
+    local pw=""
+    local char=""
+    local row=$(( TERM_LINES - 1 ))
+
+    printf "\033[%d;1H\033[K\033[48;5;52m\033[1;33m 🔑 %s \033[0m" "$row" "$prompt_label" >/dev/tty
+    tput cnorm >/dev/tty 2>/dev/null || true
+
+    while IFS= read -rsn1 char </dev/tty; do
+        # Enter pressed
+        if [[ -z "$char" || "$char" == $'\r' || "$char" == $'\n' ]]; then
+            break
+        fi
+        # ESC pressed -> cancel
+        if [[ "$char" == $'\x1b' ]]; then
+            local seq=""
+            IFS= read -rsn2 -t 0.02 seq </dev/tty || true
+            tput civis >/dev/tty 2>/dev/null || true
+            return 1
+        fi
+        # Backspace / Delete
+        if [[ "$char" == $'\x7f' || "$char" == $'\x08' ]]; then
+            if (( ${#pw} > 0 )); then
+                pw="${pw%?}"
+                printf "\b \b" >/dev/tty
+            fi
+        else
+            pw+="$char"
+            printf "*" >/dev/tty
+        fi
+    done
+
+    tput civis >/dev/tty 2>/dev/null || true
+    printf "%s" "$pw"
+    return 0
 }
 
 # Confirm action (y/N) at the bottom of the screen

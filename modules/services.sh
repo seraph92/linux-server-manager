@@ -149,24 +149,21 @@ handle_services_key() {
         s)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 시작(start)하시겠습니까?"; then
-                    with_normal_term run_privileged systemctl start "$target"
-                    STATUS_MSG="'${target}' 시작 명령을 실행했습니다."
+                    with_privileged_term systemctl start "$target" && STATUS_MSG="'${target}' 시작 명령을 실행했습니다."
                 fi
             fi
             ;;
         x)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 중지(stop)하시겠습니까?"; then
-                    with_normal_term run_privileged systemctl stop "$target"
-                    STATUS_MSG="'${target}' 중지 명령을 실행했습니다."
+                    with_privileged_term systemctl stop "$target" && STATUS_MSG="'${target}' 중지 명령을 실행했습니다."
                 fi
             fi
             ;;
         r)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 재시작(restart)하시겠습니까?"; then
-                    with_normal_term run_privileged systemctl restart "$target"
-                    STATUS_MSG="'${target}' 재시작 명령을 실행했습니다."
+                    with_privileged_term systemctl restart "$target" && STATUS_MSG="'${target}' 재시작 명령을 실행했습니다."
                 fi
             fi
             ;;
@@ -176,13 +173,11 @@ handle_services_key() {
                 is_en=$(systemctl is-enabled "$target" 2>/dev/null || echo "disabled")
                 if [[ "$is_en" == "enabled" ]]; then
                     if prompt_confirm "'${target}' 자동 시작을 비활성화(disable)하시겠습니까?"; then
-                        with_normal_term run_privileged systemctl disable "$target"
-                        STATUS_MSG="'${target}' 비활성화 완료."
+                        with_privileged_term systemctl disable "$target" && STATUS_MSG="'${target}' 비활성화 완료."
                     fi
                 else
                     if prompt_confirm "'${target}' 자동 시작을 활성화(enable)하시겠습니까?"; then
-                        with_normal_term run_privileged systemctl enable "$target"
-                        STATUS_MSG="'${target}' 활성화 완료."
+                        with_privileged_term systemctl enable "$target" && STATUS_MSG="'${target}' 활성화 완료."
                     fi
                 fi
             fi

@@ -121,7 +121,7 @@ render_overview_tab() {
         buf_line " $(printf "%-8s %-10s ${C_YELLOW}%-8s${C_RESET} ${C_CYAN}%-8s${C_RESET} %-10s %s" "$pid" "$(fit_str "$user" 10)" "${cpu}%" "${mem}%" "$stat" "$(fit_str "$comm" $((TERM_COLS - 50)))")"
     done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null | head -n 5)
 
-    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} │ ${C_CYAN}[2]${C_WHITE} 서비스/프로세스 상세제어 ${C_CYAN}[3]${C_WHITE} 로그 ${C_CYAN}[4]${C_WHITE} 방화벽 ${C_CYAN}[5]${C_WHITE} 도커 ${C_CYAN}[6]${C_WHITE} 보안점검"
+    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} │ ${C_CYAN}[2]${C_WHITE}서비스/프로세스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지업데이트 ${C_CYAN}[7]${C_WHITE}보안점검"
     buf_flush
 }
 

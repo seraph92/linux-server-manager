@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# bin/lsm-pkg - Quick CLI upgradable packages check or direct package action
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "${ROOT_DIR}/lsm.sh" --snapshot --tab 6 "$@"

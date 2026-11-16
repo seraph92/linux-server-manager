@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# lib/utils.sh - Common utility functions for Linux Server Manager (LSM)
+# lib/utils.sh - Common utility & sudo authentication functions for LSM
+
+# In-memory sudo password cache for the current TUI session (never written to disk)
+LSM_SUDO_PASS=""
 
 # Strip ANSI escape codes for length calculation
 strip_ansi() {
@@ -24,13 +27,73 @@ fit_str() {
     fi
 }
 
-# Run command with sudo if not root
+# Check if root or sudo session is already active
+has_sudo_access() {
+    if (( EUID == 0 )); then
+        return 0
+    fi
+    if sudo -n true 2>/dev/null; then
+        return 0
+    fi
+    if [[ -n "$LSM_SUDO_PASS" ]]; then
+        if printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' -v 2>/dev/null; then
+            return 0
+        fi
+    fi
+    return 1
+}
+
+# Prompt for sudo password inside TUI if not already authenticated
+ensure_sudo() {
+    if has_sudo_access; then
+        return 0
+    fi
+
+    local attempt
+    for attempt in 1 2 3; do
+        local pw=""
+        local prompt_msg="[sudo] ${USER} 계정의 관리자 비밀번호 입력 (시도 ${attempt}/3, 취소: ESC):"
+        pw=$(prompt_password "$prompt_msg") || {
+            STATUS_MSG="관리자(sudo) 비밀번호 입력이 취소되었습니다."
+            return 1
+        }
+        if [[ -z "$pw" ]]; then
+            STATUS_MSG="비밀번호가 입력되지 않아 취소되었습니다."
+            return 1
+        fi
+        if printf '%s\n' "$pw" | sudo -S -p '' -v 2>/dev/null; then
+            LSM_SUDO_PASS="$pw"
+            STATUS_MSG="관리자(sudo) 권한 인증이 완료되었습니다."
+            return 0
+        else
+            STATUS_MSG="비밀번호가 올바르지 않습니다. 다시 시도해 주세요."
+        fi
+    done
+
+    STATUS_MSG="관리자(sudo) 인증에 3회 실패하여 작업이 취소되었습니다."
+    return 1
+}
+
+# Run command with root privileges (prompts for sudo password first if needed)
 run_privileged() {
     if (( EUID == 0 )); then
         "$@"
-    else
-        sudo "$@"
+        return $?
     fi
+    if ! ensure_sudo; then
+        return 1
+    fi
+    if sudo -n true 2>/dev/null; then
+        sudo "$@"
+    else
+        printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' "$@"
+    fi
+}
+
+# Run a bash command string with root privileges
+run_privileged_sh() {
+    local cmd_str="$1"
+    run_privileged bash -c "$cmd_str"
 }
 
 # Pause and wait for any key after running interactive command
@@ -39,7 +102,7 @@ wait_for_key() {
     IFS= read -rsn1 _ </dev/tty
 }
 
-#Temporarily restore terminal for interactive subshells (sudo password, journalctl -f, docker exec, etc.)
+# Temporarily restore terminal for interactive subshells (apt upgrade, journalctl -f, docker exec, etc.)
 with_normal_term() {
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
@@ -48,9 +111,18 @@ with_normal_term() {
     "$@"
     local rc=$?
     wait_for_key
+    stty -echo -icanon </dev/tty 2>/dev/null || true
     tput smcup 2>/dev/null || true
     tput civis 2>/dev/null || true
     return $rc
+}
+
+# Ensure sudo first inside TUI, then run command in normal terminal view
+with_privileged_term() {
+    if ! ensure_sudo; then
+        return 1
+    fi
+    with_normal_term run_privileged "$@"
 }
 
 # Format bytes into human readable string (KB input from /proc)

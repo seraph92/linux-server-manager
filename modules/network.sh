@@ -7,14 +7,19 @@ declare -a NET_ITEMS=()
 
 load_network_ports() {
     NET_ITEMS=()
+    local ss_cmd="ss -tulnp"
+    if has_sudo_access; then
+        ss_cmd="run_privileged ss -tulnp"
+    fi
+
     while read -r netid state recvq sendq local_addr peer_addr proc_info; do
         [[ -z "$netid" || "$netid" == "Netid" ]] && continue
-        local line="${netid}|${state}|${local_addr}|${peer_addr}|${proc_info:-권한필요(sudo)}"
+        local line="${netid}|${state}|${local_addr}|${peer_addr}|${proc_info:-권한필요(A키:sudo인증)}"
         if [[ -n "$NET_FILTER" ]] && [[ "${line,,}" != *"${NET_FILTER,,}"* ]]; then
             continue
         fi
         NET_ITEMS+=("$line")
-    done < <(ss -tulnp 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6, $7}')
+    done < <($ss_cmd 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6, $7}')
 
     local total=${#NET_ITEMS[@]}
     if (( total == 0 )); then
@@ -37,20 +42,18 @@ render_network_tab() {
     }')"
 
     # Firewall detection
-    local fw_badge="${C_YELLOW}확인에 sudo 권한 필요 (w키로 상세 조회)${C_RESET}"
-    if (( EUID == 0 )); then
-        if command -v ufw >/dev/null 2>&1; then
-            local ufw_st
-            ufw_st=$(ufw status 2>/dev/null | head -n 1)
-            if [[ "$ufw_st" == *"active"* && "$ufw_st" != *"inactive"* ]]; then
-                fw_badge="${C_GREEN}● UFW 활성화됨 (${ufw_st})${C_RESET}"
-            else
-                fw_badge="${C_RED}○ UFW 비활성화됨 (${ufw_st})${C_RESET}"
-            fi
+    local fw_badge="${C_YELLOW}확인에 sudo 권한 필요 ([A]키 인증 또는 [w]키 조회)${C_RESET}"
+    if has_sudo_access && command -v ufw >/dev/null 2>&1; then
+        local ufw_st
+        ufw_st=$(run_privileged ufw status 2>/dev/null | head -n 1)
+        if [[ "$ufw_st" == *"active"* && "$ufw_st" != *"inactive"* ]]; then
+            fw_badge="${C_GREEN}● UFW 활성화됨 (${ufw_st})${C_RESET}"
+        else
+            fw_badge="${C_RED}○ UFW 비활성화됨 (${ufw_st})${C_RESET}"
         fi
     else
         if systemctl is-active --quiet ufw 2>/dev/null; then
-            fw_badge="${C_GREEN}● UFW 서비스 실행 중${C_RESET} (규칙 조회/변경은 하단 단축키 사용)"
+            fw_badge="${C_GREEN}● UFW 서비스 실행 중${C_RESET} ([A]키로 sudo 인증 시 상세 표시)"
         elif systemctl is-active --quiet firewalld 2>/dev/null; then
             fw_badge="${C_GREEN}● firewalld 실행 중${C_RESET}"
         else
@@ -88,7 +91,7 @@ render_network_tab() {
         done
     fi
 
-    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[/]${C_WHITE}포트검색 ${C_CYAN}[w]${C_WHITE}방화벽규칙조회 ${C_CYAN}[a]${C_WHITE}포트허용(Allow) ${C_CYAN}[d]${C_WHITE}포트차단(Deny) ${C_CYAN}[t]${C_WHITE}UFW활성/비활성 ${C_CYAN}[c]${C_WHITE}활성연결상세"
+    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[/]${C_WHITE}포트검색 ${C_CYAN}[w]${C_WHITE}방화벽규칙 ${C_CYAN}[a]${C_WHITE}포트허용 ${C_CYAN}[d]${C_WHITE}포트차단 ${C_CYAN}[t]${C_WHITE}UFW토글 ${C_CYAN}[c]${C_WHITE}활성연결상세"
     buf_flush
 }
 
@@ -106,35 +109,47 @@ handle_network_key() {
             STATUS_MSG="포트 필터 적용: '${NET_FILTER:-전체}'"
             ;;
         w)
-            with_normal_term bash -c "echo '=== [UFW 방화벽 상태 및 번호별 규칙] ==='; sudo ufw status numbered 2>/dev/null || ufw status numbered; echo ''; echo '=== [iptables Filter 테이블 요약] ==='; sudo iptables -L -n -v --line-numbers 2>/dev/null | head -n 35"
+            if ensure_sudo; then
+                with_normal_term run_privileged_sh "echo '=== [UFW 방화벽 상태 및 번호별 규칙] ==='; ufw status numbered; echo ''; echo '=== [iptables Filter 테이블 요약] ==='; iptables -L -n -v --line-numbers | head -n 35"
+            fi
             ;;
         a)
             local rule
             rule=$(prompt_input "허용할 포트/프로토콜 입력 (예: 80/tcp, 443/tcp, 22):" "")
             if [[ -n "$rule" ]]; then
                 if prompt_confirm "UFW 방화벽에서 '${rule}' 포트를 허용(allow)하시겠습니까?"; then
-                    with_normal_term run_privileged ufw allow "$rule"
-                    STATUS_MSG="UFW 허용 규칙('${rule}')을 적용했습니다."
+                    with_privileged_term ufw allow "$rule" && STATUS_MSG="UFW 허용 규칙('${rule}')을 적용했습니다."
                 fi
             fi
             ;;
         d)
             local rule
-            rule=$(prompt_input "차단할 포트/프로토콜 입력 (예: 8080/tcp) 또는 삭제할 규칙:" "")
+            rule=$(prompt_input "차단할 포트/프로토콜 입력 (예: 8080/tcp):" "")
             if [[ -n "$rule" ]]; then
                 if prompt_confirm "UFW 방화벽에서 '${rule}' 포트를 차단(deny)하시겠습니까?"; then
-                    with_normal_term run_privileged ufw deny "$rule"
-                    STATUS_MSG="UFW 차단 규칙('${rule}')을 적용했습니다."
+                    with_privileged_term ufw deny "$rule" && STATUS_MSG="UFW 차단 규칙('${rule}')을 적용했습니다."
                 fi
             fi
             ;;
         t)
-            if prompt_confirm "UFW 방화벽 상태를 전환(enable / status 확인)하시겠습니까?"; then
-                with_normal_term bash -c "sudo ufw status; echo ''; read -rp '명령 선택 (1: enable, 2: disable, Enter: 취소): ' ch; [[ \$ch == 1 ]] && sudo ufw enable; [[ \$ch == 2 ]] && sudo ufw disable"
+            if ensure_sudo; then
+                local cur_st
+                cur_st=$(run_privileged ufw status 2>/dev/null | head -n 1)
+                if [[ "$cur_st" == *"inactive"* ]]; then
+                    if prompt_confirm "현재 UFW가 비활성 상태입니다. 활성화(enable)하시겠습니까?"; then
+                        with_privileged_term ufw --force enable && STATUS_MSG="UFW 방화벽이 활성화되었습니다."
+                    fi
+                else
+                    if prompt_confirm "현재 UFW가 활성 상태입니다. 비활성화(disable)하시겠습니까?"; then
+                        with_privileged_term ufw disable && STATUS_MSG="UFW 방화벽이 비활성화되었습니다."
+                    fi
+                fi
             fi
             ;;
         c|ENTER)
-            with_normal_term bash -c "echo '=== [프로세스 포함 전체 리스닝 포트 (sudo ss -tulnp)] ==='; sudo ss -tulnp; echo ''; echo '=== [현재 ESTABLISHED 외부 연결 목록] ==='; sudo ss -tanp state established | head -n 30"
+            if ensure_sudo; then
+                with_normal_term run_privileged_sh "echo '=== [프로세스 포함 전체 리스닝 포트 (ss -tulnp)] ==='; ss -tulnp; echo ''; echo '=== [현재 ESTABLISHED 외부 연결 목록] ==='; ss -tanp state established | head -n 30"
+            fi
             ;;
     esac
 }

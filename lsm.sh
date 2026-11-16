@@ -16,14 +16,16 @@ source "${BASE_DIR}/modules/services.sh"
 source "${BASE_DIR}/modules/logs.sh"
 source "${BASE_DIR}/modules/network.sh"
 source "${BASE_DIR}/modules/docker.sh"
+source "${BASE_DIR}/modules/packages.sh"
 source "${BASE_DIR}/modules/security.sh"
 
 ACTIVE_TAB=1
-STATUS_MSG="환영합니다! 숫자키 [1~6] 또는 [Tab]으로 패널을 전환하고, 방향키로 항목을 선택하세요."
+STATUS_MSG="환영합니다! 숫자키 [1~7] 또는 [Tab]으로 이동하세요. 관리자 기능 실행 시 자동으로 sudo 비밀번호 입력창이 표시됩니다."
 RUNNING=true
 
 # Cleanup handler on exit
 cleanup_term() {
+    LSM_SUDO_PASS=""
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
     stty echo icanon 2>/dev/null || true
@@ -37,16 +39,19 @@ show_help() {
 리눅스 서버 관리를 위한 풀스크린 TUI 대시보드 (LSM - Linux Server Manager)
 
 옵션:
-  -t, --tab <1-6>     시작할 탭 번호 지정 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크/방화벽, 5:도커, 6:보안점검)
-  -s, --snapshot      대화형 모드 대신 현재 서버 상태 요약 및 보안 점검 결과를 즉시 출력 (비대화형)
+  -t, --tab <1-7>     시작할 탭 번호 지정
+                      (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크/방화벽, 5:도커, 6:패키지관리, 7:보안점검)
+  -s, --snapshot      대화형 모드 대신 지정한 탭의 현재 상태를 즉시 출력 (비대화형)
   -h, --help          도움말 출력
 
 주요 단축키 (TUI 내부):
-  1 ~ 6 / Tab         탭 전환 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크, 5:도커, 6:보안)
+  1 ~ 7 / Tab         탭 전환 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크, 5:도커, 6:패키지, 7:보안)
+  A                   관리자(sudo) 비밀번호 즉시 인증 (또는 관리자 기능 실행 시 자동 프롬프트)
   ↑ / ↓ (j / k)       목록 위/아래 이동
   PgUp / PgDn         목록 페이지 단위 이동
   /                   현재 목록 또는 로그 실시간 검색/필터링
   Enter               선택 항목 상세 정보 조회
+  g                   whiptail 팝업 빠른 작업 메뉴
   q                   프로그램 종료
 EOF
 }
@@ -65,7 +70,8 @@ run_snapshot() {
         3) render_logs_tab ;;
         4) render_network_tab ;;
         5) render_docker_tab ;;
-        6) render_security_tab ;;
+        6) render_packages_tab ;;
+        7) render_security_tab ;;
     esac
     printf "\n"
 }
@@ -77,27 +83,37 @@ open_quick_menu() {
         return
     fi
     local choice
-    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 18 68 8 \
+    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 20 72 10 \
         "1" "대시보드 (CPU / 메모리 / 디스크 / 네트워크)" \
         "2" "서비스 및 프로세스 제어 (systemd / kill)" \
         "3" "실시간 로그 뷰어 및 검색 (journalctl / syslog)" \
         "4" "네트워크 열린 포트 및 UFW 방화벽 관리" \
         "5" "Docker 컨테이너 조회 및 제어" \
-        "6" "시스템 보안 감사 및 취약점 점검" \
-        "apt" "패키지 캐시 업데이트 및 업그레이드 가능 목록 확인" \
+        "6" "시스템 패키지 업데이트 및 설치/삭제 관리 (APT/DNF)" \
+        "7" "시스템 보안 감사 및 취약점 점검" \
+        "sudo" "관리자(sudo) 비밀번호 입력 및 권한 활성화" \
+        "upgrade" "패키지 인덱스 갱신 및 전체 업그레이드 즉시 실행" \
         "df" "디스크 용량 상위 디렉터리 탐색 (du -sh)" \
         3>&1 1>&2 2>&3) || return 0
 
     case "$choice" in
-        1|2|3|4|5|6)
+        1|2|3|4|5|6|7)
             ACTIVE_TAB="$choice"
             STATUS_MSG="${choice}번 탭으로 이동했습니다."
             ;;
-        apt)
-            with_normal_term bash -c "echo '=== [업그레이드 가능한 패키지 확인] ==='; apt list --upgradable 2>/dev/null || sudo yum check-update"
+        sudo)
+            ensure_sudo
+            ;;
+        upgrade)
+            if ensure_sudo; then
+                with_normal_term run_privileged_sh "apt update && apt upgrade -y"
+                STATUS_MSG="패키지 업데이트 및 업그레이드를 완료했습니다."
+            fi
             ;;
         df)
-            with_normal_term bash -c "echo '=== [/var 및 /home 하위 디스크 사용량 상위 목록] ==='; sudo du -h --max-depth=1 /var /home 2>/dev/null | sort -hr | head -n 20"
+            if ensure_sudo; then
+                with_normal_term run_privileged_sh "echo '=== [/var 및 /home 하위 디스크 사용량 상위 목록] ==='; du -h --max-depth=1 /var /home 2>/dev/null | sort -hr | head -n 20"
+            fi
             ;;
     esac
 }
@@ -186,7 +202,8 @@ while [[ "$RUNNING" == true ]]; do
         3) render_logs_tab ;;
         4) render_network_tab ;;
         5) render_docker_tab ;;
-        6) render_security_tab ;;
+        6) render_packages_tab ;;
+        7) render_security_tab ;;
         *) ACTIVE_TAB=1; render_overview_tab ;;
     esac
 
@@ -199,19 +216,27 @@ while [[ "$RUNNING" == true ]]; do
             RUNNING=false
             continue
             ;;
-        1|2|3|4|5|6)
+        1|2|3|4|5|6|7)
             ACTIVE_TAB="$KEY"
             STATUS_MSG=""
             continue
             ;;
         TAB)
-            ACTIVE_TAB=$(( (ACTIVE_TAB % 6) + 1 ))
+            ACTIVE_TAB=$(( (ACTIVE_TAB % 7) + 1 ))
             STATUS_MSG=""
             continue
             ;;
         SHIFT_TAB)
-            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 6) % 6) + 1 ))
+            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 7) % 7) + 1 ))
             STATUS_MSG=""
+            continue
+            ;;
+        A)
+            if has_sudo_access; then
+                STATUS_MSG="이미 관리자(sudo) 권한이 인증되어 있습니다."
+            else
+                ensure_sudo
+            fi
             continue
             ;;
         g|G)
@@ -227,6 +252,7 @@ while [[ "$RUNNING" == true ]]; do
         3) handle_logs_key "$KEY" ;;
         4) handle_network_key "$KEY" ;;
         5) handle_docker_key "$KEY" ;;
-        6) handle_security_key "$KEY" ;;
+        6) handle_packages_key "$KEY" ;;
+        7) handle_security_key "$KEY" ;;
     esac
 done

@@ -42,8 +42,10 @@ render_logs_tab() {
             local fpath="${src#file:}"
             if [[ -r "$fpath" ]]; then
                 raw_cmd="tail -n ${fetch_count} '${fpath}' 2>/dev/null"
+            elif has_sudo_access; then
+                raw_cmd="run_privileged tail -n ${fetch_count} '${fpath}' 2>/dev/null"
             else
-                raw_cmd="echo '[안내] ${fpath} 파일이 존재하지 않거나 읽기 권한이 없습니다. (f키로 sudo 실시간 보기 가능)'"
+                raw_cmd="echo '[안내] ${fpath} 파일 조회에는 관리자 권한이 필요합니다. [A] 키를 눌러 sudo 비밀번호를 입력하거나 [f] 키로 실시간 스트리밍을 실행하세요.'"
             fi
             ;;
     esac
@@ -140,7 +142,7 @@ handle_logs_key() {
                     ;;
                 file:*)
                     local fpath="${src#file:}"
-                    with_normal_term run_privileged tail -f "$fpath"
+                    with_privileged_term tail -f "$fpath"
                     ;;
             esac
             ;;
