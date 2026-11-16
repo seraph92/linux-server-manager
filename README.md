@@ -34,16 +34,16 @@
 
 ```bash
 # 실행 권한 부여
-chmod +x /home/seraph/.gemini/antigravity/scratch/linux-server-manager/lsm.sh
+chmod +x ~/work/linux-server-manager/lsm.sh
 
 # 1. 일반 실행 (필요한 제어 작업 시 자동으로 sudo 프롬프트 호출)
-/home/seraph/.gemini/antigravity/scratch/linux-server-manager/lsm.sh
+~/work/linux-server-manager/lsm.sh
 
 # 2. 모든 포트 프로세스명/도커/방화벽을 즉시 조회하려면 sudo로 실행 권장
-sudo /home/seraph/.gemini/antigravity/scratch/linux-server-manager/lsm.sh
+sudo ~/work/linux-server-manager/lsm.sh
 
-# 3. 어디서나 'lsm' 명령어로 실행하도록 심볼릭 링크 등록 (선택)
-sudo ln -sf /home/seraph/.gemini/antigravity/scratch/linux-server-manager/lsm.sh /usr/local/bin/lsm
+# 3. 어디서나 'lsm' 및 서브 CLI 명령어로 실행하도록 심볼릭 링크 등록 (선택)
+~/work/linux-server-manager/install.sh
 ```
 
 ### CLI 옵션

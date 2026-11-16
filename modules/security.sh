@@ -142,7 +142,7 @@ handle_security_key() {
             with_normal_term bash -c "echo '=== [1. /etc 내 World-Writable(누구나 수정 가능한) 위험 파일 검색] ==='; find /etc -maxdepth 2 -perm -0002 -type f 2>/dev/null || echo '발견되지 않음'; echo ''; echo '=== [2. 주요 SUID root 바이너리 목록 (상위 25개)] ==='; find /usr/bin /usr/sbin -perm -4000 -user root 2>/dev/null | head -n 25; echo ''; echo '=== [3. 패스워드 없는 계정 확인 (/etc/shadow)] ==='; sudo awk -F: '(\$2 == \"\" || \$2 == \"!\") {print \$1, \$2}' /etc/shadow 2>/dev/null | head -n 20"
             ;;
         w)
-            local report_file="/home/seraph/.gemini/antigravity/scratch/linux-server-manager/security-report-$(date +%Y%m%d-%H%M%S).txt"
+            local report_file="${BASE_DIR}/security-report-$(date +%Y%m%d-%H%M%S).txt"
             {
                 echo "===================================================="
                 echo " Linux Server Manager (LSM) 보안 감사 리포트"
