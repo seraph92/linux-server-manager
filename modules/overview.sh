@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# modules/overview.sh - Tab 1: System Resource Monitoring Dashboard
+# modules/overview.sh - Tab 1: System Resource & GPU Monitoring Dashboard
 
 PREV_CPU_TOTAL=0
 PREV_CPU_IDLE=0
@@ -10,9 +10,52 @@ LAST_CPU_PCT=0
 LAST_RX_BPS=0
 LAST_TX_BPS=0
 
+# Intel GPU RC6 residency delta tracking for live iGPU utilization
+PREV_IGPU_RC6_MS=0
+PREV_IGPU_TIME_MS=0
+LAST_IGPU_PCT=0
+
+format_temp_badge() {
+    local t="${1:-0}"
+    if [[ ! "$t" =~ ^[0-9]+$ ]]; then
+        printf "${C_GRAY}N/A${C_RESET}"
+        return
+    fi
+    if (( t >= 80 )); then
+        printf "${C_RED}%d°C${C_RESET}" "$t"
+    elif (( t >= 65 )); then
+        printf "${C_YELLOW}%d°C${C_RESET}" "$t"
+    else
+        printf "${C_GREEN}%d°C${C_RESET}" "$t"
+    fi
+}
+
+get_cpu_package_temp() {
+    local h name t_raw
+    for h in /sys/class/hwmon/hwmon*; do
+        [[ -r "$h/name" ]] || continue
+        read -r name < "$h/name"
+        if [[ "$name" == "coretemp" || "$name" == "k10temp" || "$name" == "zenpower" || "$name" == "cpu_thermal" ]]; then
+            if [[ -r "$h/temp1_input" ]]; then
+                read -r t_raw < "$h/temp1_input"
+                echo $(( t_raw / 1000 ))
+                return
+            fi
+        fi
+    done
+    # Fallback to first available hwmon temp1_input
+    for h in /sys/class/hwmon/hwmon*/temp1_input; do
+        if [[ -r "$h" ]]; then
+            read -r t_raw < "$h"
+            echo $(( t_raw / 1000 ))
+            return
+        fi
+    done
+    echo ""
+}
+
 sample_cpu_and_net() {
     # CPU delta from /proc/stat
-    local cpu_line
     read -r _ u n s idle iow irq sirq steal _ < /proc/stat
     local total=$(( u + n + s + idle + iow + irq + sirq + steal ))
     local idle_all=$(( idle + iow ))
@@ -47,6 +90,146 @@ sample_cpu_and_net() {
     PREV_NET_RX=$rx_sum
     PREV_NET_TX=$tx_sum
     PREV_NET_TIME=$now_ts
+
+    # Sample Intel GPU RC6 residency if present
+    local rc6_file=""
+    for f in /sys/class/drm/card[0-9]/gt/gt0/rc6_residency_ms /sys/class/drm/card[0-9]/power/rc6_residency_ms; do
+        if [[ -r "$f" ]]; then
+            rc6_file="$f"
+            break
+        fi
+    done
+    if [[ -n "$rc6_file" ]]; then
+        local rc6_now now_ms
+        read -r rc6_now < "$rc6_file"
+        now_ms=$(date +%s%3N 2>/dev/null || echo $(( now_ts * 1000 )))
+        if (( PREV_IGPU_TIME_MS > 0 && now_ms > PREV_IGPU_TIME_MS && rc6_now >= PREV_IGPU_RC6_MS )); then
+            local dt_ms=$(( now_ms - PREV_IGPU_TIME_MS ))
+            local d_rc6=$(( rc6_now - PREV_IGPU_RC6_MS ))
+            local busy_pct=$(( 100 - ((d_rc6 * 100) / dt_ms) ))
+            (( busy_pct < 0 )) && busy_pct=0
+            (( busy_pct > 100 )) && busy_pct=100
+            LAST_IGPU_PCT=$busy_pct
+        fi
+        PREV_IGPU_RC6_MS=$rc6_now
+        PREV_IGPU_TIME_MS=$now_ms
+    fi
+}
+
+# Render GPU section if any GPU (NVIDIA / AMD / Intel) is detected.
+# Sets GPU_LINES_USED for dynamic layout sizing.
+GPU_LINES_USED=0
+render_gpu_section() {
+    GPU_LINES_USED=0
+    local cpu_pkg_temp="$1"
+
+    # 1. Check NVIDIA GPU via nvidia-smi first
+    if command -v nvidia-smi >/dev/null 2>&1; then
+        local nv_out
+        nv_out=$(nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,clocks.current.graphics --format=csv,noheader,nounits 2>/dev/null || true)
+        if [[ -n "$nv_out" ]]; then
+            draw_section_header "그래픽 카드 상태 (GPU Status - NVIDIA)" "[v키: GPU 상세정보]"
+            ((GPU_LINES_USED++))
+            while IFS=',' read -r idx name util mem_u mem_t temp pwr clk; do
+                idx="${idx// /}"
+                name="${name# }"
+                util="${util// /}"
+                mem_u="${mem_u// /}"
+                mem_t="${mem_t// /}"
+                temp="${temp// /}"
+                pwr="${pwr// /}"
+                clk="${clk// /}"
+                [[ ! "$util" =~ ^[0-9]+$ ]] && util=0
+                local mem_pct=0
+                if [[ "$mem_u" =~ ^[0-9]+$ && "$mem_t" =~ ^[0-9]+$ ]] && (( mem_t > 0 )); then
+                    mem_pct=$(( (mem_u * 100) / mem_t ))
+                fi
+                buf_line " ${C_BOLD}GPU #${idx} 모델:${C_RESET} ${C_CYAN}$(fit_str "$name" 36)${C_RESET} │ ${C_BOLD}온도:${C_RESET} $(format_temp_badge "$temp") │ ${C_BOLD}전력:${C_RESET} ${pwr}W │ ${C_BOLD}클럭:${C_RESET} ${clk}MHz"
+                buf_line " ${C_BOLD}GPU 사용률 :${C_RESET} $(render_bar "$util" 20) │ ${C_BOLD}VRAM 메모리:${C_RESET} $(render_bar "$mem_pct" 18) ${mem_u}MB / ${mem_t}MB"
+                (( GPU_LINES_USED += 2 ))
+            done <<< "$nv_out"
+            return
+        fi
+    fi
+
+    # 2. Check Linux DRM sysfs GPUs (/sys/class/drm/card0, card1, ...)
+    local card_path card_name found_drm=false
+    for card_path in /sys/class/drm/card[0-9]*; do
+        card_name=$(basename "$card_path")
+        [[ "$card_name" =~ ^card[0-9]+$ ]] || continue
+        [[ -d "$card_path/device" ]] || continue
+
+        local pci_slot pci_short driver model
+        pci_slot=$(basename "$(readlink -f "$card_path/device" 2>/dev/null)")
+        pci_short="${pci_slot#0000:}"
+        driver=$(basename "$(readlink -f "$card_path/device/driver" 2>/dev/null)" 2>/dev/null)
+        model=$(lspci -s "$pci_short" 2>/dev/null | cut -d: -f3- | sed -E 's/^[ \t]+//; s/Corporation //; s/Integrated Graphics Controller/Integrated GPU/')
+        [[ -z "$model" ]] && model="DRM Graphics Device (${pci_short})"
+
+        if [[ "$found_drm" == false ]]; then
+            draw_section_header "그래픽 카드 상태 (GPU Status - ${driver^^})" "[v키: GPU/센서 상세]"
+            ((GPU_LINES_USED++))
+            found_drm=true
+        fi
+
+        # GPU Temperature (check card hwmon first, fallback to CPU package temp for iGPU)
+        local gpu_temp="" temp_note=""
+        local hw_temp_file
+        for hw_temp_file in "$card_path"/device/hwmon/hwmon*/temp1_input; do
+            if [[ -r "$hw_temp_file" ]]; then
+                read -r gpu_temp < "$hw_temp_file"
+                gpu_temp=$(( gpu_temp / 1000 ))
+                break
+            fi
+        done
+        if [[ -z "$gpu_temp" && -n "$cpu_pkg_temp" ]]; then
+            gpu_temp="$cpu_pkg_temp"
+            temp_note=" (패키지)"
+        fi
+
+        # GPU Utilization & Clock frequency
+        local gpu_pct=0 clk_info=""
+        if [[ -r "$card_path/device/gpu_busy_percent" ]]; then
+            read -r gpu_pct < "$card_path/device/gpu_busy_percent"
+        elif [[ "$driver" == "i915" || "$driver" == "xe" ]]; then
+            gpu_pct=$LAST_IGPU_PCT
+            local cur_f="" max_f="" act_f=""
+            [[ -r "$card_path/gt_cur_freq_mhz" ]] && read -r cur_f < "$card_path/gt_cur_freq_mhz"
+            [[ -r "$card_path/gt_act_freq_mhz" ]] && read -r act_f < "$card_path/gt_act_freq_mhz"
+            [[ -r "$card_path/gt_max_freq_mhz" ]] && read -r max_f < "$card_path/gt_max_freq_mhz"
+            if [[ -n "$cur_f" && -n "$max_f" ]]; then
+                clk_info=" │ ${C_BOLD}클럭:${C_RESET} ${act_f:-$cur_f}/${max_f} MHz"
+                # If RC6 wasn't active but actual freq > 0, estimate load from frequency
+                if (( gpu_pct == 0 && ${act_f:-0} > 0 && max_f > 0 )); then
+                    gpu_pct=$(( (act_f * 100) / max_f ))
+                fi
+            fi
+        fi
+
+        # GPU Memory (Dedicated VRAM vs Shared Aperture)
+        local mem_str=""
+        if [[ -r "$card_path/device/mem_info_vram_total" && -r "$card_path/device/mem_info_vram_used" ]]; then
+            local vram_t=0 vram_u=0 vram_pct=0
+            read -r vram_t < "$card_path/device/mem_info_vram_total"
+            read -r vram_u < "$card_path/device/mem_info_vram_used"
+            local vram_t_kb=$(( vram_t / 1024 ))
+            local vram_u_kb=$(( vram_u / 1024 ))
+            (( vram_t_kb > 0 )) && vram_pct=$(( (vram_u_kb * 100) / vram_t_kb ))
+            mem_str="$(render_bar "$vram_pct" 16) $(format_kb "$vram_u_kb") / $(format_kb "$vram_t_kb")"
+        else
+            local aperture_mb=256
+            if [[ -e "$card_path/device/resource2" ]]; then
+                local ap_bytes
+                ap_bytes=$(stat -c "%s" "$card_path/device/resource2" 2>/dev/null || echo 268435456)
+                (( ap_bytes > 0 )) && aperture_mb=$(( ap_bytes / 1048576 ))
+            fi
+            mem_str="${C_CYAN}시스템 RAM 공유 (Aperture: ${aperture_mb} MB)${C_RESET}"
+        fi
+
+        buf_line " ${C_BOLD}GPU 모델   :${C_RESET} ${C_CYAN}$(fit_str "$model" 44)${C_RESET} │ ${C_BOLD}GPU 온도:${C_RESET} $(format_temp_badge "$gpu_temp")${temp_note}${clk_info}"
+        buf_line " ${C_BOLD}GPU 사용률 :${C_RESET} $(render_bar "$gpu_pct" 24)  │ ${C_BOLD}GPU 메모리:${C_RESET} ${mem_str}"
+        (( GPU_LINES_USED += 2 ))
+    done
 }
 
 render_overview_tab() {
@@ -59,16 +242,17 @@ render_overview_tab() {
     kernel=$(uname -sr)
     local uptime_str
     uptime_str=$(uptime -p 2>/dev/null | sed 's/^up //')
-    local load_avg
     read -r l1 l5 l15 procs _ < /proc/loadavg
     local cpu_cores
     cpu_cores=$(nproc 2>/dev/null || echo 1)
     local cpu_model
     cpu_model=$(awk -F: '/model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' /proc/cpuinfo)
+    local cpu_temp
+    cpu_temp=$(get_cpu_package_temp)
 
     draw_section_header "시스템 요약 (System Summary)" "가동시간: ${C_GREEN}${uptime_str}${C_RESET}"
     buf_line " ${C_BOLD}OS 배포판:${C_RESET} $(fit_str "$os_name" 34) ${C_BOLD}커널 버전:${C_RESET} ${kernel}"
-    buf_line " ${C_BOLD}CPU 모델 :${C_RESET} $(fit_str "${cpu_model:-Generic CPU} (${cpu_cores} Cores)" 34) ${C_BOLD}Load Avg :${C_RESET} ${C_YELLOW}${l1}${C_RESET} (1m) / ${l5} (5m) / ${l15} (15m) │ 실행 프로세스: ${procs}"
+    buf_line " ${C_BOLD}CPU 모델 :${C_RESET} $(fit_str "${cpu_model:-Generic CPU} (${cpu_cores}C)" 34) ${C_BOLD}Load Avg :${C_RESET} ${C_YELLOW}${l1}${C_RESET}/${l5}/${l15} │ 온도: $(format_temp_badge "$cpu_temp")"
 
     # 2. CPU / Memory / Swap Gauges
     local mem_total=1 mem_avail=0 swap_total=0 swap_free=0 mem_cached=0
@@ -89,45 +273,90 @@ render_overview_tab() {
     (( swap_total > 0 )) && swap_pct=$(( (swap_used * 100) / swap_total ))
 
     draw_section_header "실시간 리소스 게이지 (CPU / Memory / Network)"
-    buf_line " ${C_BOLD}CPU 사용률 :${C_RESET} $(render_bar "$LAST_CPU_PCT" 30)  │ ${C_BOLD}네트워크 RX:${C_RESET} ${C_GREEN}↓ $(format_bps "$LAST_RX_BPS")${C_RESET}"
-    buf_line " ${C_BOLD}RAM 메모리 :${C_RESET} $(render_bar "$mem_pct" 30)  $(format_kb "$mem_used") / $(format_kb "$mem_total") (캐시: $(format_kb "$mem_cached"))"
-    buf_line " ${C_BOLD}SWAP 영역  :${C_RESET} $(render_bar "$swap_pct" 30)  $(format_kb "$swap_used") / $(format_kb "$swap_total") │ ${C_BOLD}네트워크 TX:${C_RESET} ${C_CYAN}↑ $(format_bps "$LAST_TX_BPS")${C_RESET}"
+    buf_line " ${C_BOLD}CPU 사용률 :${C_RESET} $(render_bar "$LAST_CPU_PCT" 24)  │ ${C_BOLD}네트워크 RX:${C_RESET} ${C_GREEN}↓ $(format_bps "$LAST_RX_BPS")${C_RESET}"
+    buf_line " ${C_BOLD}RAM 메모리 :${C_RESET} $(render_bar "$mem_pct" 24)  $(format_kb "$mem_used") / $(format_kb "$mem_total") (캐시: $(format_kb "$mem_cached"))"
+    buf_line " ${C_BOLD}SWAP 영역  :${C_RESET} $(render_bar "$swap_pct" 24)  $(format_kb "$swap_used") / $(format_kb "$swap_total") │ ${C_BOLD}네트워크 TX:${C_RESET} ${C_CYAN}↑ $(format_bps "$LAST_TX_BPS")${C_RESET}"
 
-    # 3. Disk Usage
+    # 3. GPU Status (Auto-detected: NVIDIA / AMD / Intel)
+    render_gpu_section "$cpu_temp"
+
+    # 4. Disk Usage
     draw_section_header "디스크 파티션 상태 (Disk Usage)"
-    buf_line " ${C_GRAY}$(printf "%-22s %-8s %-8s %-8s %-26s %s" "마운트 경로" "크기" "사용됨" "여유" "사용률" "파일시스템")${C_RESET}"
+    buf_line " ${C_GRAY}$(printf "%-22s %-8s %-8s %-8s %-24s %s" "마운트 경로" "크기" "사용됨" "여유" "사용률" "파일시스템")${C_RESET}"
+    local disk_rows=0
     while read -r fs size used avail pct mount; do
         local p_num="${pct%%%}"
         [[ ! "$p_num" =~ ^[0-9]+$ ]] && continue
         local bar
-        bar=$(render_bar "$p_num" 16)
-        buf_line " $(printf "%-22s %-8s %-8s %-8s " "$(fit_str "$mount" 22)" "$size" "$used" "$avail")${bar}  ${C_GRAY}$(fit_str "$fs" 22)${C_RESET}"
-    done < <(df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' | head -n 4)
+        bar=$(render_bar "$p_num" 14)
+        buf_line " $(printf "%-22s %-8s %-8s %-8s " "$(fit_str "$mount" 22)" "$size" "$used" "$avail")${bar}  ${C_GRAY}$(fit_str "$fs" 20)${C_RESET}"
+        ((disk_rows++))
+    done < <(df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' | head -n 3)
 
-    # 4. Network Interfaces Summary
+    # 5. Network Interfaces Summary
     draw_section_header "네트워크 인터페이스 (Network Interfaces)"
+    local net_rows=0
     while read -r iface state addr; do
         [[ -z "$iface" ]] && continue
         local st_badge="${C_GREEN}UP${C_RESET}"
         [[ "$state" != "UP" && "$state" != "UNKNOWN" ]] && st_badge="${C_RED}${state}${C_RESET}"
         buf_line " • ${C_BOLD}$(fit_str "$iface" 12)${C_RESET} 상태: ${st_badge}   IP 주소: ${C_CYAN}${addr:-할당되지 않음}${C_RESET}"
-    done < <(ip -br -4 addr show scope global 2>/dev/null | head -n 3)
+        ((net_rows++))
+    done < <(ip -br -4 addr show scope global 2>/dev/null | head -n 2)
 
-    # 5. Top Processes (CPU Top 5)
-    draw_section_header "상위 리소스 점유 프로세스 (Top 5 Processes by CPU)"
+    # 6. Top Processes (dynamically fit remaining terminal height)
+    local used_lines=$(( 3 + 3 + 4 + GPU_LINES_USED + 2 + disk_rows + 1 + net_rows + 4 ))
+    local proc_limit=$(( TERM_LINES - used_lines ))
+    (( proc_limit < 2 )) && proc_limit=2
+    (( proc_limit > 5 )) && proc_limit=5
+
+    draw_section_header "상위 리소스 점유 프로세스 (Top ${proc_limit} Processes by CPU)"
     buf_line " ${C_GRAY}$(printf "%-8s %-10s %-8s %-8s %-10s %s" "PID" "USER" "CPU%" "MEM%" "상태" "명령어(COMMAND)")${C_RESET}"
+    local comm_w=$(( TERM_COLS - 50 ))
+    (( comm_w < 15 )) && comm_w=15
     while read -r pid user cpu mem stat comm; do
         [[ -z "$pid" ]] && continue
-        buf_line " $(printf "%-8s %-10s ${C_YELLOW}%-8s${C_RESET} ${C_CYAN}%-8s${C_RESET} %-10s %s" "$pid" "$(fit_str "$user" 10)" "${cpu}%" "${mem}%" "$stat" "$(fit_str "$comm" $((TERM_COLS - 50)))")"
-    done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null | head -n 5)
+        buf_line " $(printf "%-8s %-10s ${C_YELLOW}%-8s${C_RESET} ${C_CYAN}%-8s${C_RESET} %-10s %s" "$pid" "$(fit_str "$user" 10)" "${cpu}%" "${mem}%" "$stat" "$(fit_str "$comm" "$comm_w")")"
+    done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null | head -n "$proc_limit")
 
-    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} │ ${C_CYAN}[2]${C_WHITE}서비스/프로세스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지업데이트 ${C_CYAN}[7]${C_WHITE}보안점검"
+    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} ${C_CYAN}[v]${C_WHITE}GPU/온도상세 │ ${C_CYAN}[2]${C_WHITE}서비스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지 ${C_CYAN}[7]${C_WHITE}보안"
     buf_flush
 }
 
 handle_overview_key() {
     local key="$1"
     case "$key" in
-        r|R) STATUS_MSG="리소스 데이터를 새로고침했습니다." ;;
+        r|R)
+            STATUS_MSG="리소스 및 GPU 데이터를 새로고침했습니다."
+            ;;
+        v|V)
+            with_normal_term bash -c "
+                echo '=== [1. PCI 그래픽 장치 상세 정보 (lspci)] ==='
+                lspci | grep -iE 'vga|3d|display'
+                echo ''
+                if command -v nvidia-smi >/dev/null 2>&1; then
+                    echo '=== [2. NVIDIA GPU 상태 (nvidia-smi)] ==='
+                    nvidia-smi
+                else
+                    echo '=== [2. DRM 그래픽 카드 주파수 및 상태 (/sys/class/drm)] ==='
+                    for f in /sys/class/drm/card[0-9]/gt_*freq_mhz /sys/class/drm/card[0-9]/device/gpu_busy_percent /sys/class/drm/card[0-9]/device/mem_info_vram_*; do
+                        [[ -r \"\$f\" ]] && printf '%-48s : %s\n' \"\$f\" \"\$(cat \"\$f\" 2>/dev/null)\"
+                    done
+                fi
+                echo ''
+                echo '=== [3. 하드웨어 온도 센서 현황 (/sys/class/hwmon)] ==='
+                for h in /sys/class/hwmon/hwmon*; do
+                    [[ -r \"\$h/name\" ]] || continue
+                    hname=\$(cat \"\$h/name\" 2>/dev/null)
+                    for t in \"\$h\"/temp*_input; do
+                        [[ -r \"\$t\" ]] || continue
+                        t_base=\"\${t%_input}\"
+                        t_lbl=\$(cat \"\${t_base}_label\" 2>/dev/null || basename \"\$t_base\")
+                        t_val=\$(cat \"\$t\" 2>/dev/null)
+                        printf '  • %-12s | %-16s : %d.%d °C\n' \"\$hname\" \"\$t_lbl\" \$((t_val/1000)) \$(((t_val%1000)/100))
+                    done
+                done
+            "
+            ;;
     esac
 }

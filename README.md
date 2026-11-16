@@ -11,9 +11,10 @@
   - 언제든 **`[A]` 키**를 눌러 즉시 `sudo` 권한을 활성화할 수 있으며, 상단 상태바에 `🔓 sudo 인증됨` / `🔒 sudo 미인증` 상태가 실시간으로 표시됩니다.
 
 1. **`[1]` 대시보드 (`Overview`)**
-   - OS 배포판, 커널 버전, 가동시간(Uptime), Load Average 요약
+   - OS 배포판, 커널 버전, 가동시간(Uptime), Load Average 및 CPU 패키지 온도 요약
    - `/proc/stat`, `/proc/meminfo`, `/proc/net/dev` 기반 실시간 CPU / RAM / Swap / 네트워크 RX·TX 트래픽 게이지 바
-   - 마운트 파티션별 디스크 사용량 바 및 상위 CPU 점유 프로세스 Top 5
+   - **그래픽 카드(GPU) 자동 감지 및 모니터링** (`NVIDIA nvidia-smi`, `AMD amdgpu`, `Intel i915/xe` DRM sysfs 지원): GPU 모델명, 실시간 GPU 사용률 바, GPU 메모리(전용 VRAM 사용량 바 또는 공유 Aperture 크기), GPU 온도(`°C`), 작동 클럭(`MHz`) 및 상세 하드웨어 센서 조회(`v` 키)
+   - 마운트 파티션별 디스크 사용량 바 및 상위 CPU 점유 프로세스
 2. **`[2]` 서비스 및 프로세스 제어 (`Svc/Proc`)**
    - **systemd 서비스 모드 (`v`)**: 서비스 목록 검색(`/`), 시작(`s`), 중지(`x`), 재시작(`r`), 부팅 시 자동 실행 활성/비활성(`e`), 상세 상태(`Enter`)
    - **프로세스 모드 (`p`)**: CPU(`c`) / 메모리(`m`) 정렬 전환, 키워드 검색(`/`), 정상 종료(`t` - SIGTERM), 강제 종료(`K` - SIGKILL), 프로세스 상세/열린 파일 조회(`Enter`)
