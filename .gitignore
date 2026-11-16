@@ -4,3 +4,4 @@ security-report-*.txt
 *.tmp
 .DS_Store
 .env
+*.swp
