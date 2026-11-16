@@ -6,9 +6,13 @@ PREV_CPU_IDLE=0
 PREV_NET_RX=0
 PREV_NET_TX=0
 PREV_NET_TIME=0
+PREV_DISK_R=0
+PREV_DISK_W=0
 LAST_CPU_PCT=0
 LAST_RX_BPS=0
 LAST_TX_BPS=0
+LAST_DISK_R_BPS=0
+LAST_DISK_W_BPS=0
 
 # Intel GPU RC6 residency delta tracking for live iGPU utilization
 PREV_IGPU_RC6_MS=0
@@ -89,6 +93,23 @@ sample_cpu_and_net() {
     fi
     PREV_NET_RX=$rx_sum
     PREV_NET_TX=$tx_sum
+
+    # Disk I/O delta from /proc/diskstats (512 bytes per sector)
+    local d_read_sec=0 d_write_sec=0
+    while read -r r_sec w_sec; do
+        d_read_sec=$(( d_read_sec + r_sec ))
+        d_write_sec=$(( d_write_sec + w_sec ))
+    done < <(awk '$3 ~ /^(sd[a-z]+|nvme[0-9]+n[0-9]+|vd[a-z]+|xvd[a-z]+|mmcblk[0-9]+)$/ {print $6, $10}' /proc/diskstats 2>/dev/null)
+
+    if (( PREV_NET_TIME > 0 && now_ts > PREV_NET_TIME )); then
+        local dt=$(( now_ts - PREV_NET_TIME ))
+        LAST_DISK_R_BPS=$(( ((d_read_sec - PREV_DISK_R) * 512) / dt ))
+        LAST_DISK_W_BPS=$(( ((d_write_sec - PREV_DISK_W) * 512) / dt ))
+        (( LAST_DISK_R_BPS < 0 )) && LAST_DISK_R_BPS=0
+        (( LAST_DISK_W_BPS < 0 )) && LAST_DISK_W_BPS=0
+    fi
+    PREV_DISK_R=$d_read_sec
+    PREV_DISK_W=$d_write_sec
     PREV_NET_TIME=$now_ts
 
     # Sample Intel GPU RC6 residency if present
@@ -272,10 +293,10 @@ render_overview_tab() {
     local swap_pct=0
     (( swap_total > 0 )) && swap_pct=$(( (swap_used * 100) / swap_total ))
 
-    draw_section_header "실시간 리소스 게이지 (CPU / Memory / Network)"
-    buf_line " ${C_BOLD}CPU 사용률 :${C_RESET} $(render_bar "$LAST_CPU_PCT" 24)  │ ${C_BOLD}네트워크 RX:${C_RESET} ${C_GREEN}↓ $(format_bps "$LAST_RX_BPS")${C_RESET}"
+    draw_section_header "실시간 리소스 게이지 (CPU / Memory / Disk I/O / Network)"
+    buf_line " ${C_BOLD}CPU 사용률 :${C_RESET} $(render_bar "$LAST_CPU_PCT" 24)  │ ${C_BOLD}네트워크 :${C_RESET} ${C_GREEN}RX ↓ $(format_bps "$LAST_RX_BPS")${C_RESET} / ${C_CYAN}TX ↑ $(format_bps "$LAST_TX_BPS")${C_RESET}"
     buf_line " ${C_BOLD}RAM 메모리 :${C_RESET} $(render_bar "$mem_pct" 24)  $(format_kb "$mem_used") / $(format_kb "$mem_total") (캐시: $(format_kb "$mem_cached"))"
-    buf_line " ${C_BOLD}SWAP 영역  :${C_RESET} $(render_bar "$swap_pct" 24)  $(format_kb "$swap_used") / $(format_kb "$swap_total") │ ${C_BOLD}네트워크 TX:${C_RESET} ${C_CYAN}↑ $(format_bps "$LAST_TX_BPS")${C_RESET}"
+    buf_line " ${C_BOLD}SWAP 영역  :${C_RESET} $(render_bar "$swap_pct" 24)  $(format_kb "$swap_used") / $(format_kb "$swap_total") │ ${C_BOLD}디스크I/O:${C_RESET} ${C_GREEN}R $(format_bps "$LAST_DISK_R_BPS")${C_RESET} / ${C_YELLOW}W $(format_bps "$LAST_DISK_W_BPS")${C_RESET}"
 
     # 3. GPU Status (Auto-detected: NVIDIA / AMD / Intel)
     render_gpu_section "$cpu_temp"

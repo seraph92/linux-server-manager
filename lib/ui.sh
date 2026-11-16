@@ -126,21 +126,23 @@ draw_top_bar() {
 
     local tabs=(
         "1:대시보드"
-        "2:서비스/프로세스"
-        "3:로그뷰어"
-        "4:네트워크/방화벽"
+        "2:서비스"
+        "3:로그"
+        "4:방화벽"
         "5:도커"
-        "6:패키지관리"
-        "7:보안점검"
+        "6:패키지"
+        "7:보안"
+        "8:스토리지"
+        "9:스케줄"
     )
 
     local tab_line=""
     local idx=1
     for t in "${tabs[@]}"; do
         if (( idx == active_tab )); then
-            tab_line+="${BG_TAB_ACTIVE} [${t}] ${C_RESET} "
+            tab_line+="${BG_TAB_ACTIVE}[${t}]${C_RESET} "
         else
-            tab_line+="${BG_TAB_INACTIVE}  ${t}  ${C_RESET} "
+            tab_line+="${BG_TAB_INACTIVE} ${t} ${C_RESET} "
         fi
         ((idx++))
     done
@@ -160,7 +162,7 @@ draw_bottom_bar() {
         draw_hr "─" "$C_GRAY"
     fi
     FRAME_BUF+="\033[${TERM_LINES};1H"
-    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-7/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
+    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-9/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
 }
 
 # Prompt user for single line input at the bottom of the screen

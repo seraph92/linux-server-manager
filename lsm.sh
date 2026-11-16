@@ -18,9 +18,11 @@ source "${BASE_DIR}/modules/network.sh"
 source "${BASE_DIR}/modules/docker.sh"
 source "${BASE_DIR}/modules/packages.sh"
 source "${BASE_DIR}/modules/security.sh"
+source "${BASE_DIR}/modules/storage.sh"
+source "${BASE_DIR}/modules/scheduler.sh"
 
 ACTIVE_TAB=1
-STATUS_MSG="환영합니다! 숫자키 [1~7] 또는 [Tab]으로 이동하세요. 관리자 기능 실행 시 자동으로 sudo 비밀번호 입력창이 표시됩니다."
+STATUS_MSG="환영합니다! 숫자키 [1~9] 또는 [Tab]으로 이동하세요. 관리자 기능 실행 시 자동으로 sudo 비밀번호 입력창이 표시됩니다."
 RUNNING=true
 
 # Cleanup handler on exit
@@ -40,18 +42,18 @@ show_help() {
 리눅스 서버 관리를 위한 풀스크린 TUI 대시보드 (LSM - Linux Server Manager)
 
 옵션:
-  -t, --tab <1-7>     시작할 탭 번호 지정
-                      (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크/방화벽, 5:도커, 6:패키지관리, 7:보안점검)
+  -t, --tab <1-9>     시작할 탭 번호 지정
+                      (1:대시보드, 2:서비스/프로세스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄러)
   -s, --snapshot      대화형 모드 대신 지정한 탭의 현재 상태를 즉시 출력 (비대화형)
   -h, --help          도움말 출력
 
 주요 단축키 (TUI 내부):
-  1 ~ 7 / Tab         탭 전환 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크, 5:도커, 6:패키지, 7:보안)
+  1 ~ 9 / Tab         탭 전환 (1:대시보드, 2:서비스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄)
   A                   관리자(sudo) 비밀번호 즉시 인증 (또는 관리자 기능 실행 시 자동 프롬프트)
   ↑ / ↓ (j / k)       목록 위/아래 이동
   PgUp / PgDn         목록 페이지 단위 이동
   /                   현재 목록 또는 로그 실시간 검색/필터링
-  Enter               선택 항목 상세 정보 조회
+  Enter               선택 항목 상세 정보 조회 / 하위 디렉터리 진입
   g                   whiptail 팝업 빠른 작업 메뉴
   q                   프로그램 종료
 EOF
@@ -73,6 +75,8 @@ run_snapshot() {
         5) render_docker_tab ;;
         6) render_packages_tab ;;
         7) render_security_tab ;;
+        8) render_storage_tab ;;
+        9) render_scheduler_tab ;;
     esac
     printf "\033[?7h\033[0m\n"
 }
@@ -84,21 +88,23 @@ open_quick_menu() {
         return
     fi
     local choice
-    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 20 72 10 \
-        "1" "대시보드 (CPU / 메모리 / 디스크 / 네트워크)" \
+    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 22 74 12 \
+        "1" "대시보드 (CPU / 메모리 / GPU / 디스크 I/O / 네트워크)" \
         "2" "서비스 및 프로세스 제어 (systemd / kill)" \
         "3" "실시간 로그 뷰어 및 검색 (journalctl / syslog)" \
         "4" "네트워크 열린 포트 및 UFW 방화벽 관리" \
         "5" "Docker 컨테이너 조회 및 제어" \
         "6" "시스템 패키지 업데이트 및 설치/삭제 관리 (APT/DNF)" \
         "7" "시스템 보안 감사 및 취약점 점검" \
+        "8" "스토리지 심층 분석 & 디스크 용량 정리 (대용량 파일/저널 정리)" \
+        "9" "스케줄러 관리 (Crontab 및 systemd 타이머 통합 관리)" \
         "sudo" "관리자(sudo) 비밀번호 입력 및 권한 활성화" \
         "upgrade" "패키지 인덱스 갱신 및 전체 업그레이드 즉시 실행" \
-        "df" "디스크 용량 상위 디렉터리 탐색 (du -sh)" \
+        "clean" "시스템 저널 로그(7일) 및 APT 캐시 원클릭 정리" \
         3>&1 1>&2 2>&3) || return 0
 
     case "$choice" in
-        1|2|3|4|5|6|7)
+        [1-9])
             ACTIVE_TAB="$choice"
             STATUS_MSG="${choice}번 탭으로 이동했습니다."
             ;;
@@ -108,12 +114,15 @@ open_quick_menu() {
         upgrade)
             if ensure_sudo; then
                 with_normal_term run_privileged_sh "apt update && apt upgrade -y"
+                PKG_LOADED=false
                 STATUS_MSG="패키지 업데이트 및 업그레이드를 완료했습니다."
             fi
             ;;
-        df)
+        clean)
             if ensure_sudo; then
-                with_normal_term run_privileged_sh "echo '=== [/var 및 /home 하위 디스크 사용량 상위 목록] ==='; du -h --max-depth=1 /var /home 2>/dev/null | sort -hr | head -n 20"
+                with_normal_term run_privileged_sh "journalctl --vacuum-time=7d && apt-get clean"
+                STORAGE_LOADED=false
+                STATUS_MSG="저널 로그 및 패키지 캐시 정리를 완료했습니다."
             fi
             ;;
     esac
@@ -123,7 +132,7 @@ open_quick_menu() {
 read_key() {
     local key=""
     local timeout_sec="2"
-    [[ "$ACTIVE_TAB" != "1" ]] && timeout_sec="5"
+    [[ "$ACTIVE_TAB" != "1" && "$ACTIVE_TAB" != "8" ]] && timeout_sec="5"
 
     if ! IFS= read -rsn1 -t "$timeout_sec" key; then
         echo "TIMEOUT"
@@ -150,6 +159,13 @@ read_key() {
     else
         echo "$key"
     fi
+}
+
+reset_tab_caches() {
+    DOCKER_LOADED=false
+    PKG_LOADED=false
+    STORAGE_LOADED=false
+    SCHED_LOADED=false
 }
 
 # Parse CLI flags
@@ -205,6 +221,8 @@ while [[ "$RUNNING" == true ]]; do
         5) render_docker_tab ;;
         6) render_packages_tab ;;
         7) render_security_tab ;;
+        8) render_storage_tab ;;
+        9) render_scheduler_tab ;;
         *) ACTIVE_TAB=1; render_overview_tab ;;
     esac
 
@@ -217,24 +235,21 @@ while [[ "$RUNNING" == true ]]; do
             RUNNING=false
             continue
             ;;
-        1|2|3|4|5|6|7)
+        [1-9])
             ACTIVE_TAB="$KEY"
-            DOCKER_LOADED=false
-            PKG_LOADED=false
+            reset_tab_caches
             STATUS_MSG=""
             continue
             ;;
         TAB)
-            ACTIVE_TAB=$(( (ACTIVE_TAB % 7) + 1 ))
-            DOCKER_LOADED=false
-            PKG_LOADED=false
+            ACTIVE_TAB=$(( (ACTIVE_TAB % 9) + 1 ))
+            reset_tab_caches
             STATUS_MSG=""
             continue
             ;;
         SHIFT_TAB)
-            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 7) % 7) + 1 ))
-            DOCKER_LOADED=false
-            PKG_LOADED=false
+            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 9) % 9) + 1 ))
+            reset_tab_caches
             STATUS_MSG=""
             continue
             ;;
@@ -243,8 +258,7 @@ while [[ "$RUNNING" == true ]]; do
                 STATUS_MSG="이미 관리자(sudo) 권한이 인증되어 있습니다."
             else
                 ensure_sudo
-                DOCKER_LOADED=false
-                PKG_LOADED=false
+                reset_tab_caches
             fi
             continue
             ;;
@@ -263,5 +277,7 @@ while [[ "$RUNNING" == true ]]; do
         5) handle_docker_key "$KEY" ;;
         6) handle_packages_key "$KEY" ;;
         7) handle_security_key "$KEY" ;;
+        8) handle_storage_key "$KEY" ;;
+        9) handle_scheduler_key "$KEY" ;;
     esac
 done

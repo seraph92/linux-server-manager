@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# bin/lsm-storage - Quick CLI storage & disk usage analyzer snapshot
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "${ROOT_DIR}/lsm.sh" --snapshot --tab 8 "$@"
