@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# lib/ui.sh - TUI Rendering Engine, Colors, Gauges, and Dialogs
+
+# ANSI Color Definitions
+C_RESET="\033[0m"
+C_BOLD="\033[1m"
+C_DIM="\033[2m"
+C_REV="\033[7m"
+
+C_RED="\033[1;31m"
+C_GREEN="\033[1;32m"
+C_YELLOW="\033[1;33m"
+C_BLUE="\033[1;34m"
+C_MAGENTA="\033[1;35m"
+C_CYAN="\033[1;36m"
+C_WHITE="\033[1;37m"
+C_GRAY="\033[0;90m"
+
+BG_HEADER="\033[48;5;236m"
+BG_TAB_ACTIVE="\033[48;5;31m\033[1;37m"
+BG_TAB_INACTIVE="\033[48;5;238m\033[0;37m"
+BG_SELECTED="\033[48;5;24m\033[1;37m"
+BG_FOOTER="\033[48;5;235m"
+
+# Terminal dimensions
+TERM_COLS=100
+TERM_LINES=30
+
+# Screen frame buffer for flicker-free rendering
+FRAME_BUF=""
+
+update_term_size() {
+    TERM_COLS=$(tput cols 2>/dev/null || echo 100)
+    TERM_LINES=$(tput lines 2>/dev/null || echo 30)
+    (( TERM_COLS < 80 )) && TERM_COLS=80
+    (( TERM_LINES < 24 )) && TERM_LINES=24
+}
+
+buf_reset() {
+    FRAME_BUF="\033[H"
+}
+
+buf_append() {
+    FRAME_BUF+="$1"
+}
+
+buf_line() {
+    FRAME_BUF+="$1\033[K\n"
+}
+
+buf_flush() {
+    # Clear to bottom of screen after frame content
+    printf "%b\033[J" "$FRAME_BUF"
+}
+
+# Draw a horizontal divider line
+draw_hr() {
+    local char="${1:-─}"
+    local color="${2:-$C_GRAY}"
+    local line=""
+    printf -v line "%*s" "$TERM_COLS" ""
+    line="${line// /$char}"
+    buf_line "${color}${line}${C_RESET}"
+}
+
+# Draw a section header with title
+draw_section_header() {
+    local title="$1"
+    local right_info="${2:-}"
+    local prefix="━━ ${title} "
+    local clean_right
+    clean_right=$(printf "%s" "$right_info" | strip_ansi)
+    local fill_len=$(( TERM_COLS - ${#prefix} - ${#clean_right} - 2 ))
+    (( fill_len < 2 )) && fill_len=2
+    local fill=""
+    printf -v fill "%*s" "$fill_len" ""
+    fill="${fill// /━}"
+    if [[ -n "$right_info" ]]; then
+        buf_line "${C_CYAN}${C_BOLD}━━ ${title} ${C_GRAY}${fill} ${C_RESET}${right_info}"
+    else
+        buf_line "${C_CYAN}${C_BOLD}━━ ${title} ${C_GRAY}${fill}━━${C_RESET}"
+    fi
+}
+
+# Generate a colored usage bar: render_bar <percent_int> <width>
+render_bar() {
+    local pct=${1:-0}
+    local width=${2:-25}
+    (( pct < 0 )) && pct=0
+    (( pct > 100 )) && pct=100
+
+    local filled=$(( (pct * width) / 100 ))
+    local empty=$(( width - filled ))
+
+    local bar_color="$C_GREEN"
+    if (( pct >= 85 )); then
+        bar_color="$C_RED"
+    elif (( pct >= 65 )); then
+        bar_color="$C_YELLOW"
+    fi
+
+    local f_str="" e_str=""
+    (( filled > 0 )) && { printf -v f_str "%*s" "$filled" ""; f_str="${f_str// /█}"; }
+    (( empty > 0 )) && { printf -v e_str "%*s" "$empty" ""; e_str="${e_str// /░}"; }
+
+    printf "${C_GRAY}[${bar_color}%s${C_GRAY}%s]${C_RESET} %3d%%" "$f_str" "$e_str" "$pct"
+}
+
+# Draw the top status bar and navigation tabs
+draw_top_bar() {
+    local active_tab="$1"
+    local host_name
+    host_name=$(hostname 2>/dev/null || echo "linux-server")
+    local now_str
+    now_str=$(date '+%Y-%m-%d %H:%M:%S')
+    local user_badge="${C_GREEN}● root${C_RESET}"
+    if (( EUID != 0 )); then
+        user_badge="${C_YELLOW}● ${USER:-user} (sudo)${C_RESET}"
+    fi
+
+    buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} 🐧 LSM (Linux Server Manager) ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ User: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
+
+    local tabs=(
+        "1:대시보드(Overview)"
+        "2:서비스/프로세스(Svc/Proc)"
+        "3:로그뷰어(Logs)"
+        "4:네트워크/방화벽(Net/FW)"
+        "5:도커(Docker)"
+        "6:보안점검(Security)"
+    )
+
+    local tab_line=""
+    local idx=1
+    for t in "${tabs[@]}"; do
+        if (( idx == active_tab )); then
+            tab_line+="${BG_TAB_ACTIVE} [${t}] ${C_RESET} "
+        else
+            tab_line+="${BG_TAB_INACTIVE}  ${t}  ${C_RESET} "
+        fi
+        ((idx++))
+    done
+    buf_line "$tab_line"
+    draw_hr "─" "$C_GRAY"
+}
+
+# Draw the bottom status/toast message and keybinding help bar
+draw_bottom_bar() {
+    local help_text="$1"
+    local target_row=$(( TERM_LINES - 1 ))
+    FRAME_BUF+="\033[${target_row};1H"
+    if [[ -n "$STATUS_MSG" ]]; then
+        buf_line "${C_YELLOW} 💬 알림: ${C_WHITE}${STATUS_MSG}${C_RESET}"
+    else
+        draw_hr "─" "$C_GRAY"
+    fi
+    FRAME_BUF+="\033[${TERM_LINES};1H"
+    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-6/Tab]${C_WHITE}탭 ${C_CYAN}[g]${C_WHITE}빠른메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
+}
+
+# Prompt user for single line input at the bottom of the screen
+prompt_input() {
+    local prompt_label="$1"
+    local default_val="${2:-}"
+    local result=""
+
+    local row=$(( TERM_LINES - 1 ))
+    printf "\033[%d;1H\033[K\033[48;5;236m\033[1;33m ✎ %s \033[0m" "$row" "$prompt_label" >/dev/tty
+    tput cnorm >/dev/tty 2>/dev/null || true
+    stty echo icanon </dev/tty 2>/dev/null || true
+    if [[ -n "$default_val" ]]; then
+        IFS= read -re -i "$default_val" result </dev/tty || result=""
+    else
+        IFS= read -re result </dev/tty || result=""
+    fi
+    stty -echo -icanon </dev/tty 2>/dev/null || true
+    tput civis >/dev/tty 2>/dev/null || true
+    printf "%s" "$result"
+}
+
+# Confirm action (y/N) at the bottom of the screen
+prompt_confirm() {
+    local question="$1"
+    local row=$(( TERM_LINES - 1 ))
+    printf "\033[%d;1H\033[K\033[48;5;52m\033[1;37m ⚠ %s [y/N]: \033[0m" "$row" "$question" >/dev/tty
+    local key=""
+    IFS= read -rsn1 key </dev/tty || true
+    if [[ "$key" == "y" || "$key" == "Y" ]]; then
+        return 0
+    fi
+    return 1
+}

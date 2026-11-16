@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# bin/lsm-ports - Quick CLI listening ports & firewall status check
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+exec "${ROOT_DIR}/lsm.sh" --snapshot --tab 4 "$@"

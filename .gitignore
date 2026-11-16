@@ -1,0 +1,6 @@
+# Security audit reports & runtime logs
+security-report-*.txt
+*.log
+*.tmp
+.DS_Store
+.env

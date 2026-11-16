@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# LSM (Linux Server Manager) - Full-Screen TUI Dashboard for Linux Servers
+# Pure Bash + Standard Linux CLI Utilities (Zero External Build Dependencies)
+# ==============================================================================
+
+set -u
+
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Load core libraries and modules
+source "${BASE_DIR}/lib/utils.sh"
+source "${BASE_DIR}/lib/ui.sh"
+source "${BASE_DIR}/modules/overview.sh"
+source "${BASE_DIR}/modules/services.sh"
+source "${BASE_DIR}/modules/logs.sh"
+source "${BASE_DIR}/modules/network.sh"
+source "${BASE_DIR}/modules/docker.sh"
+source "${BASE_DIR}/modules/security.sh"
+
+ACTIVE_TAB=1
+STATUS_MSG="환영합니다! 숫자키 [1~6] 또는 [Tab]으로 패널을 전환하고, 방향키로 항목을 선택하세요."
+RUNNING=true
+
+# Cleanup handler on exit
+cleanup_term() {
+    tput rmcup 2>/dev/null || true
+    tput cnorm 2>/dev/null || true
+    stty echo icanon 2>/dev/null || true
+    printf "\033[0m\n"
+}
+
+show_help() {
+    cat <<EOF
+사용법: $(basename "$0") [옵션]
+
+리눅스 서버 관리를 위한 풀스크린 TUI 대시보드 (LSM - Linux Server Manager)
+
+옵션:
+  -t, --tab <1-6>     시작할 탭 번호 지정 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크/방화벽, 5:도커, 6:보안점검)
+  -s, --snapshot      대화형 모드 대신 현재 서버 상태 요약 및 보안 점검 결과를 즉시 출력 (비대화형)
+  -h, --help          도움말 출력
+
+주요 단축키 (TUI 내부):
+  1 ~ 6 / Tab         탭 전환 (1:대시보드, 2:서비스/프로세스, 3:로그, 4:네트워크, 5:도커, 6:보안)
+  ↑ / ↓ (j / k)       목록 위/아래 이동
+  PgUp / PgDn         목록 페이지 단위 이동
+  /                   현재 목록 또는 로그 실시간 검색/필터링
+  Enter               선택 항목 상세 정보 조회
+  q                   프로그램 종료
+EOF
+}
+
+# Non-interactive snapshot output for quick CLI check or verification
+run_snapshot() {
+    update_term_size
+    sample_cpu_and_net
+    sleep 0.2
+    sample_cpu_and_net
+    buf_reset
+    draw_top_bar "$ACTIVE_TAB"
+    case "$ACTIVE_TAB" in
+        1) render_overview_tab ;;
+        2) render_services_tab ;;
+        3) render_logs_tab ;;
+        4) render_network_tab ;;
+        5) render_docker_tab ;;
+        6) render_security_tab ;;
+    esac
+    printf "\n"
+}
+
+# Quick action dialog using whiptail
+open_quick_menu() {
+    if ! command -v whiptail >/dev/null 2>&1; then
+        STATUS_MSG="whiptail이 설치되어 있지 않습니다."
+        return
+    fi
+    local choice
+    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 18 68 8 \
+        "1" "대시보드 (CPU / 메모리 / 디스크 / 네트워크)" \
+        "2" "서비스 및 프로세스 제어 (systemd / kill)" \
+        "3" "실시간 로그 뷰어 및 검색 (journalctl / syslog)" \
+        "4" "네트워크 열린 포트 및 UFW 방화벽 관리" \
+        "5" "Docker 컨테이너 조회 및 제어" \
+        "6" "시스템 보안 감사 및 취약점 점검" \
+        "apt" "패키지 캐시 업데이트 및 업그레이드 가능 목록 확인" \
+        "df" "디스크 용량 상위 디렉터리 탐색 (du -sh)" \
+        3>&1 1>&2 2>&3) || return 0
+
+    case "$choice" in
+        1|2|3|4|5|6)
+            ACTIVE_TAB="$choice"
+            STATUS_MSG="${choice}번 탭으로 이동했습니다."
+            ;;
+        apt)
+            with_normal_term bash -c "echo '=== [업그레이드 가능한 패키지 확인] ==='; apt list --upgradable 2>/dev/null || sudo yum check-update"
+            ;;
+        df)
+            with_normal_term bash -c "echo '=== [/var 및 /home 하위 디스크 사용량 상위 목록] ==='; sudo du -h --max-depth=1 /var /home 2>/dev/null | sort -hr | head -n 20"
+            ;;
+    esac
+}
+
+# Read single key or escape sequence with timeout
+read_key() {
+    local key=""
+    local timeout_sec="2"
+    [[ "$ACTIVE_TAB" != "1" ]] && timeout_sec="5"
+
+    if ! IFS= read -rsn1 -t "$timeout_sec" key; then
+        echo "TIMEOUT"
+        return
+    fi
+
+    if [[ "$key" == $'\x1b' ]]; then
+        local seq=""
+        IFS= read -rsn2 -t 0.05 seq || true
+        case "$seq" in
+            "[A") echo "UP" ;;
+            "[B") echo "DOWN" ;;
+            "[C") echo "RIGHT" ;;
+            "[D") echo "LEFT" ;;
+            "[5") IFS= read -rsn1 -t 0.02 _ || true; echo "PGUP" ;;
+            "[6") IFS= read -rsn1 -t 0.02 _ || true; echo "PGDN" ;;
+            "[Z") echo "SHIFT_TAB" ;;
+            *)    echo "ESC" ;;
+        esac
+    elif [[ "$key" == $'\t' ]]; then
+        echo "TAB"
+    elif [[ "$key" == "" ]]; then
+        echo "ENTER"
+    else
+        echo "$key"
+    fi
+}
+
+# Parse CLI flags
+SNAPSHOT_MODE=false
+while (( $# > 0 )); do
+    case "$1" in
+        -t|--tab)
+            ACTIVE_TAB="${2:-1}"
+            shift 2
+            ;;
+        -s|--snapshot)
+            SNAPSHOT_MODE=true
+            shift
+            ;;
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        *)
+            echo "알 수 없는 옵션: $1"
+            show_help
+            exit 1
+            ;;
+    esac
+done
+
+if [[ "$SNAPSHOT_MODE" == true ]]; then
+    run_snapshot
+    exit 0
+fi
+
+# Initialize terminal for full-screen TUI
+trap cleanup_term EXIT INT TERM
+trap update_term_size WINCH
+
+update_term_size
+sample_cpu_and_net
+tput smcup 2>/dev/null || true
+tput civis 2>/dev/null || true
+stty -echo -icanon 2>/dev/null || true
+
+# Main Event Loop
+while [[ "$RUNNING" == true ]]; do
+    update_term_size
+    buf_reset
+    draw_top_bar "$ACTIVE_TAB"
+
+    case "$ACTIVE_TAB" in
+        1) render_overview_tab ;;
+        2) render_services_tab ;;
+        3) render_logs_tab ;;
+        4) render_network_tab ;;
+        5) render_docker_tab ;;
+        6) render_security_tab ;;
+        *) ACTIVE_TAB=1; render_overview_tab ;;
+    esac
+
+    KEY=$(read_key)
+    [[ "$KEY" == "TIMEOUT" ]] && continue
+
+    # Global navigation hotkeys
+    case "$KEY" in
+        q|Q)
+            RUNNING=false
+            continue
+            ;;
+        1|2|3|4|5|6)
+            ACTIVE_TAB="$KEY"
+            STATUS_MSG=""
+            continue
+            ;;
+        TAB)
+            ACTIVE_TAB=$(( (ACTIVE_TAB % 6) + 1 ))
+            STATUS_MSG=""
+            continue
+            ;;
+        SHIFT_TAB)
+            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 6) % 6) + 1 ))
+            STATUS_MSG=""
+            continue
+            ;;
+        g|G)
+            open_quick_menu
+            continue
+            ;;
+    esac
+
+    # Dispatch key to active tab handler
+    case "$ACTIVE_TAB" in
+        1) handle_overview_key "$KEY" ;;
+        2) handle_services_key "$KEY" ;;
+        3) handle_logs_key "$KEY" ;;
+        4) handle_network_key "$KEY" ;;
+        5) handle_docker_key "$KEY" ;;
+        6) handle_security_key "$KEY" ;;
+    esac
+done
