@@ -9,21 +9,68 @@ strip_ansi() {
     sed -r 's/\x1B\[[0-9;]*[a-zA-Z]//g'
 }
 
-# Truncate or pad string to exact width
+# Calculate visual display column width (ASCII=1, CJK/Korean=2)
+str_display_width() {
+    local clean="$1"
+    local char_len=${#clean}
+    local byte_len
+    LC_ALL=C byte_len=${#clean}
+    # In UTF-8, most 3-byte sequences (Korean/CJK/fullwidth symbols) occupy 2 columns;
+    # approximate extra width from non-ASCII characters accurately via wc -L if available
+    local w
+    w=$(printf "%s" "$clean" | wc -L 2>/dev/null || echo "$char_len")
+    echo "${w:-$char_len}"
+}
+
+# Truncate or pad string to exact visual column width
 fit_str() {
     local str="$1"
-    local width="$2"
+    local width="${2:-10}"
+    (( width < 2 )) && width=2
+
     local clean
-    clean=$(printf "%s" "$str" | strip_ansi)
-    local len=${#clean}
-    if (( len > width )); then
-        if (( width > 2 )); then
-            printf "%s.." "${clean:0:$((width-2))}"
+    clean=$(printf "%s" "$str" | strip_ansi | tr -d '\r\n')
+    local char_len=${#clean}
+    local byte_len
+    LC_ALL=C byte_len=${#clean}
+
+    # Fast path for pure ASCII strings (byte_len == char_len)
+    if (( byte_len == char_len )); then
+        if (( char_len > width )); then
+            if (( width > 2 )); then
+                printf "%s.." "${clean:0:$((width-2))}"
+            else
+                printf "%s" "${clean:0:$width}"
+            fi
         else
-            printf "%s" "${clean:0:$width}"
+            printf "%s%*s" "$str" $((width - char_len)) ""
+        fi
+        return
+    fi
+
+    # Multi-byte (Korean/UTF-8) aware truncation and padding
+    local vis_w
+    vis_w=$(printf "%s" "$clean" | wc -L 2>/dev/null || echo "$char_len")
+    if (( vis_w > width )); then
+        local target=$(( width > 2 ? width - 2 : width ))
+        local out="" cur_w=0 i ch ch_w
+        for (( i=0; i<char_len; i++ )); do
+            ch="${clean:$i:1}"
+            LC_ALL=C ch_w=${#ch}
+            (( ch_w > 1 )) && ch_w=2 || ch_w=1
+            if (( cur_w + ch_w > target )); then
+                break
+            fi
+            out+="$ch"
+            (( cur_w += ch_w ))
+        done
+        if (( width > 2 )); then
+            printf "%s..%*s" "$out" $(( width - cur_w - 2 )) ""
+        else
+            printf "%s%*s" "$out" $(( width - cur_w )) ""
         fi
     else
-        printf "%s%*s" "$str" $((width - len)) ""
+        printf "%s%*s" "$str" $(( width - vis_w )) ""
     fi
 }
 
@@ -86,14 +133,25 @@ run_privileged() {
     if sudo -n true 2>/dev/null; then
         sudo "$@"
     else
-        printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' "$@"
+        printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' "$@" 2>/dev/null
     fi
 }
 
 # Run a bash command string with root privileges
 run_privileged_sh() {
     local cmd_str="$1"
-    run_privileged bash -c "$cmd_str"
+    if (( EUID == 0 )); then
+        bash -c "$cmd_str"
+        return $?
+    fi
+    if ! ensure_sudo; then
+        return 1
+    fi
+    if sudo -n true 2>/dev/null; then
+        sudo bash -c "$cmd_str"
+    else
+        printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' bash -c "$cmd_str"
+    fi
 }
 
 # Pause and wait for any key after running interactive command
@@ -104,6 +162,7 @@ wait_for_key() {
 
 # Temporarily restore terminal for interactive subshells (apt upgrade, journalctl -f, docker exec, etc.)
 with_normal_term() {
+    printf "\033[?7h" >/dev/tty 2>/dev/null || true
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
     stty echo icanon </dev/tty 2>/dev/null || true

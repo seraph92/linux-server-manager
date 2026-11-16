@@ -3,6 +3,8 @@
 
 DOCKER_CURSOR=0
 DOCKER_STATUS_STATE="unknown"
+DOCKER_LOADED=false
+DOCKER_IMG_COUNT=0
 declare -a DOCKER_ITEMS=()
 declare -a DOCKER_IDS=()
 
@@ -15,6 +17,15 @@ run_docker() {
 }
 
 load_docker_containers() {
+    local force="${1:-false}"
+    if [[ "$DOCKER_LOADED" == true && "$force" != "true" && "$DOCKER_STATUS_STATE" == "ok" ]]; then
+        local total=${#DOCKER_ITEMS[@]}
+        (( total == 0 )) && DOCKER_CURSOR=0
+        (( total > 0 && DOCKER_CURSOR >= total )) && DOCKER_CURSOR=$(( total - 1 ))
+        (( DOCKER_CURSOR < 0 )) && DOCKER_CURSOR=0
+        return
+    fi
+
     DOCKER_ITEMS=()
     DOCKER_IDS=()
 
@@ -44,6 +55,9 @@ load_docker_containers() {
         DOCKER_IDS+=("$name")
         DOCKER_ITEMS+=("${cid}|${name}|${image}|${status}|${ports}")
     done < <($docker_cmd ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}' 2>/dev/null)
+
+    DOCKER_IMG_COUNT=$($docker_cmd images -q 2>/dev/null | wc -l)
+    DOCKER_LOADED=true
 
     local total=${#DOCKER_ITEMS[@]}
     if (( total == 0 )); then
@@ -80,9 +94,7 @@ render_docker_tab() {
     fi
 
     local total=${#DOCKER_ITEMS[@]}
-    local img_count
-    img_count=$(run_docker images -q 2>/dev/null | wc -l)
-    buf_line " ${C_BOLD}도커 엔진 상태:${C_RESET} ${C_GREEN}● Running${C_RESET} │ 전체 컨테이너: ${C_CYAN}${total}개${C_RESET} │ 로컬 이미지: ${C_YELLOW}${img_count}개${C_RESET}"
+    buf_line " ${C_BOLD}도커 엔진 상태:${C_RESET} ${C_GREEN}● Running${C_RESET} │ 전체 컨테이너: ${C_CYAN}${total}개${C_RESET} │ 로컬 이미지: ${C_YELLOW}${DOCKER_IMG_COUNT}개${C_RESET}"
     draw_hr "─" "$C_GRAY"
     buf_line " ${C_BOLD}${C_CYAN}$(printf "%-14s %-22s %-24s %-22s %s" "CONTAINER ID" "이름(NAME)" "이미지(IMAGE)" "상태(STATUS)" "포트(PORTS)")${C_RESET}"
 
@@ -96,21 +108,20 @@ render_docker_tab() {
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
 
+        local ports_w=$(( TERM_COLS - 88 ))
+        (( ports_w < 10 )) && ports_w=10
+
         local i
         for (( i = start_idx; i < end_idx; i++ )); do
             IFS='|' read -r cid name image status ports <<< "${DOCKER_ITEMS[$i]}"
-            local prefix="  "
-            local style=""
             if (( i == DOCKER_CURSOR )); then
-                prefix="▶ "
-                style="$BG_SELECTED"
-            fi
-            local st_col="$C_WHITE"
-            if (( i != DOCKER_CURSOR )); then
+                buf_line "${BG_SELECTED}▶ $(fit_str "$cid" 14) $(fit_str "$name" 22) $(fit_str "$image" 24) $(fit_str "$status" 22) $(fit_str "${ports:--}" "$ports_w")${C_RESET}"
+            else
+                local st_col="$C_WHITE"
                 [[ "$status" == Up* ]] && st_col="$C_GREEN"
                 [[ "$status" == Exited* ]] && st_col="$C_RED"
+                buf_line "  $(fit_str "$cid" 14) $(fit_str "$name" 22) $(fit_str "$image" 24) ${st_col}$(fit_str "$status" 22)${C_RESET} $(fit_str "${ports:--}" "$ports_w")${C_RESET}"
             fi
-            buf_line "${style}${prefix}$(fit_str "$cid" 14) $(fit_str "$name" 22) $(fit_str "$image" 24) ${st_col}$(fit_str "$status" 22)${style} $(fit_str "${ports:--}" $((TERM_COLS - 88)))${C_RESET}"
         done
     fi
 
@@ -126,29 +137,40 @@ handle_docker_key() {
     case "$key" in
         UP|k) (( DOCKER_CURSOR > 0 )) && ((DOCKER_CURSOR--)) ;;
         DOWN|j) (( DOCKER_CURSOR < total - 1 )) && ((DOCKER_CURSOR++)) ;;
+        PGUP) (( DOCKER_CURSOR -= 10 )); (( DOCKER_CURSOR < 0 )) && DOCKER_CURSOR=0 ;;
+        PGDN) (( DOCKER_CURSOR += 10 )); (( DOCKER_CURSOR >= total )) && DOCKER_CURSOR=$(( total > 0 ? total - 1 : 0 )) ;;
+        R)
+            DOCKER_LOADED=false
+            STATUS_MSG="도커 컨테이너 목록을 새로고침했습니다."
+            ;;
         D)
             if prompt_confirm "docker.service 데몬을 시작(start)하시겠습니까?"; then
                 with_privileged_term systemctl start docker && STATUS_MSG="Docker 데몬 시작 명령을 수행했습니다."
+                DOCKER_LOADED=false
             fi
             ;;
         S)
             ensure_sudo
+            DOCKER_LOADED=false
             ;;
         s)
             if [[ -n "$target" ]] && prompt_confirm "컨테이너 '${target}'을(를) 시작(start)하시겠습니까?"; then
                 with_normal_term run_docker start "$target"
+                DOCKER_LOADED=false
                 STATUS_MSG="컨테이너 '${target}' 시작 완료."
             fi
             ;;
         x)
             if [[ -n "$target" ]] && prompt_confirm "컨테이너 '${target}'을(를) 중지(stop)하시겠습니까?"; then
                 with_normal_term run_docker stop "$target"
+                DOCKER_LOADED=false
                 STATUS_MSG="컨테이너 '${target}' 중지 완료."
             fi
             ;;
         r)
             if [[ -n "$target" ]] && prompt_confirm "컨테이너 '${target}'을(를) 재시작(restart)하시겠습니까?"; then
                 with_normal_term run_docker restart "$target"
+                DOCKER_LOADED=false
                 STATUS_MSG="컨테이너 '${target}' 재시작 완료."
             fi
             ;;
@@ -175,6 +197,7 @@ handle_docker_key() {
             if prompt_confirm "사용하지 않는 중지된 컨테이너/네트워크/이미지를 정리(docker system prune)하시겠습니까?"; then
                 if docker info >/dev/null 2>&1 || ensure_sudo; then
                     with_normal_term run_docker system prune -f
+                    DOCKER_LOADED=false
                     STATUS_MSG="Docker 미사용 리소스 정리를 완료했습니다."
                 fi
             fi

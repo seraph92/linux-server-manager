@@ -37,7 +37,8 @@ update_term_size() {
 }
 
 buf_reset() {
-    FRAME_BUF="\033[H"
+    # Disable auto-line-wrap (\033[?7l) during TUI rendering so long lines never wrap or scroll the screen
+    FRAME_BUF="\033[?7l\033[H"
 }
 
 buf_append() {
@@ -49,7 +50,7 @@ buf_line() {
 }
 
 buf_flush() {
-    printf "%b\033[J" "$FRAME_BUF"
+    printf "%b" "$FRAME_BUF"
 }
 
 # Draw a horizontal divider line
@@ -57,7 +58,7 @@ draw_hr() {
     local char="${1:-─}"
     local color="${2:-$C_GRAY}"
     local line=""
-    printf -v line "%*s" "$TERM_COLS" ""
+    printf -v line "%*s" "$(( TERM_COLS - 1 ))" ""
     line="${line// /$char}"
     buf_line "${color}${line}${C_RESET}"
 }
@@ -151,14 +152,15 @@ draw_top_bar() {
 draw_bottom_bar() {
     local help_text="$1"
     local target_row=$(( TERM_LINES - 1 ))
-    FRAME_BUF+="\033[${target_row};1H"
+    # Clear from current cursor position (end of body content) down to bottom of screen FIRST
+    FRAME_BUF+="\033[J\033[${target_row};1H"
     if [[ -n "$STATUS_MSG" ]]; then
         buf_line "${C_YELLOW} 💬 알림: ${C_WHITE}${STATUS_MSG}${C_RESET}"
     else
         draw_hr "─" "$C_GRAY"
     fi
     FRAME_BUF+="\033[${TERM_LINES};1H"
-    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-7/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo인증 ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
+    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-7/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
 }
 
 # Prompt user for single line input at the bottom of the screen

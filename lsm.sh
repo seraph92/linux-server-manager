@@ -26,10 +26,11 @@ RUNNING=true
 # Cleanup handler on exit
 cleanup_term() {
     LSM_SUDO_PASS=""
+    printf "\033[?7h\033[0m" 2>/dev/null || true
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
     stty echo icanon 2>/dev/null || true
-    printf "\033[0m\n"
+    printf "\n"
 }
 
 show_help() {
@@ -73,7 +74,7 @@ run_snapshot() {
         6) render_packages_tab ;;
         7) render_security_tab ;;
     esac
-    printf "\n"
+    printf "\033[?7h\033[0m\n"
 }
 
 # Quick action dialog using whiptail
@@ -218,16 +219,22 @@ while [[ "$RUNNING" == true ]]; do
             ;;
         1|2|3|4|5|6|7)
             ACTIVE_TAB="$KEY"
+            DOCKER_LOADED=false
+            PKG_LOADED=false
             STATUS_MSG=""
             continue
             ;;
         TAB)
             ACTIVE_TAB=$(( (ACTIVE_TAB % 7) + 1 ))
+            DOCKER_LOADED=false
+            PKG_LOADED=false
             STATUS_MSG=""
             continue
             ;;
         SHIFT_TAB)
             ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 7) % 7) + 1 ))
+            DOCKER_LOADED=false
+            PKG_LOADED=false
             STATUS_MSG=""
             continue
             ;;
@@ -236,6 +243,8 @@ while [[ "$RUNNING" == true ]]; do
                 STATUS_MSG="이미 관리자(sudo) 권한이 인증되어 있습니다."
             else
                 ensure_sudo
+                DOCKER_LOADED=false
+                PKG_LOADED=false
             fi
             continue
             ;;
