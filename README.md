@@ -4,7 +4,7 @@
 
 ---
 
-## ✨ 주요 기능 (9개 탭 구성 + 내장 sudo 비밀번호 인증)
+## ✨ 주요 기능 (10개 탭 구성 + 내장 sudo 비밀번호 인증)
 
 - **🔑 내장 관리자(sudo) 비밀번호 인증**:
   - 일반 사용자로 실행하더라도 관리자 권한이 필요한 기능(서비스 제어, 방화벽 설정, 도커 제어, 패키지 업데이트/설치, 스토리지 정리 등)을 실행할 때 **대시보드 하단에 마스킹(`*`)된 비밀번호 입력 프롬프트**가 자동으로 나타납니다.
@@ -43,6 +43,17 @@
 9. **`[9]` 스케줄러 관리 (`Scheduler`)**
    - **Crontab 모드**: 현재 사용자(`crontab -l`) 및 시스템(`/etc/crontab`, `/etc/cron.d/*`) 크론 작업 통합 조회, 새 크론 작업 대화형 등록(`a`), 사용자 크론 삭제(`x`), 선택한 크론 명령어 즉시 테스트 실행(`t`), `crontab -e` 편집기 호출(`E`)
    - **systemd Timers 모드 (`v` 키 전환)**: 시스템 전체 `systemd` 타이머의 다음 실행 예정 시각(NEXT), 마지막 실행 경과 시간(LAST), 연결된 서비스 유닛 표시 및 서비스 즉시 수동 트리거(`t`), 타이머 시작/중지(`s`/`x`), 활성/비활성(`e`), 상세 로그 조회(`Enter`)
+10. **`[0]` 물리 디스크(HDD/SSD/NVMe) & USB 외부 디바이스 (`HDD/USB`)**
+   - **물리 디스크 상세 정보 (`lsblk`, `udevadm`, `/sys/block`, `hdparm`, `smartctl`)**:
+     - 디바이스명(`/dev/sda`, `/dev/sdb`, `/dev/sr0`), 미디어 종류(`SATA-HDD`, `SATA-SSD`, `NVMe-SSD`, `USB-DISK`, `ODD/ROM`), 용량, 모델명(`ST3500630AS`, `SHGS31-500GS-2` 등), 시리얼 번호, 펌웨어 버전, 버스/스케줄러, 마운트/LVM 구조 표시
+     - **`[Enter]`**: 파티션/UUID 구조, `udevadm` 하드웨어 속성, `hdparm -I` ATA/SATA 컨트롤러 상세 스펙 조회
+     - **`[s]`**: `smartctl -H -i -A` 기반 SMART 디스크 건강 상태/온도/수명 진단 (`smartmontools` 미설치 시 자동 설치 프롬프트 지원)
+     - **`[m]`**: 외장 USB 스토리지 및 파티션 대화형 마운트(`mount`) / 안전 제거(`umount`)
+   - **USB 버스 및 외부 연결 디바이스 (`lsusb`, `/sys/bus/usb/devices`)**:
+     - Bus/Device 주소, USB 규격(`USB 2.0` / `USB 3.x`) 및 구분(루트허브/내장허브/외부장치), 링크 속도(`480Mbps`, `5000Mbps`), 디바이스명/제조사, `Vendor:Product ID`, 최대 소비 전력(`bMaxPower`) 표시
+     - **`[Enter]`**: `lsusb -v` 상세 디스크립터 및 `lsusb -t` 드라이버 트리 조회
+     - **`[l]`**: 실시간 USB 및 외장 디스크 연결/해제(Hotplug) 커널 이벤트 로그 조회
+     - **`[p]`**: `lshw -short` / `lspci` 기반 시스템 전체 하드웨어 트리 조회
 
 ---
 
@@ -60,14 +71,15 @@ chmod +x ~/work/linux-server-manager/lsm.sh
 ```
 
 ### CLI 옵션 및 서브 명령어
-- `./lsm.sh --tab <1-9>`: 특정 탭으로 바로 시작
-- `./lsm.sh --snapshot --tab <1-9>`: 대화형 모드 대신 현재 탭 화면을 표준 출력으로 한 번 렌더링 후 종료
+- `./lsm.sh --tab <0-9>`: 특정 탭으로 바로 시작
+- `./lsm.sh --snapshot --tab <0-9>`: 대화형 모드 대신 현재 탭 화면을 표준 출력으로 한 번 렌더링 후 종료
 - `./bin/lsm-status`: 서버 리소스 및 GPU 즉시 요약 출력
 - `./bin/lsm-ports`: 열린 포트 및 방화벽 상태 즉시 출력
 - `./bin/lsm-pkg`: 업그레이드 가능 패키지 현황 즉시 출력
 - `./bin/lsm-audit`: 시스템 보안 감사 결과 즉시 출력
 - `./bin/lsm-storage`: 디스크 I/O, 파티션/Inode 및 스토리지 점유 현황 즉시 출력
 - `./bin/lsm-cron`: Crontab 및 systemd 타이머 스케줄 현황 즉시 출력
+- `./bin/lsm-hw`: 물리 디스크(HDD/SSD/ODD) 및 USB 외부 연결 디바이스 상세 현황 즉시 출력
 
 ---
 
@@ -75,7 +87,7 @@ chmod +x ~/work/linux-server-manager/lsm.sh
 
 | 단축키 | 동작 설명 |
 | :--- | :--- |
-| `1` ~ `7` / `Tab` / `Shift+Tab` | 상단 7개 기능 탭 간 즉시 전환 |
+| `1` ~ `9`, `0` / `Tab` / `Shift+Tab` | 상단 10개 기능 탭 간 즉시 전환 |
 | `A` | 관리자(`sudo`) 비밀번호 입력 및 권한 즉시 인증 |
 | `↑` / `↓` (또는 `k` / `j`) | 목록 항목 위/아래 이동 및 로그 스크롤 |
 | `PgUp` / `PgDn` | 목록 페이지 단위 빠른 이동 |

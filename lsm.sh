@@ -20,9 +20,10 @@ source "${BASE_DIR}/modules/packages.sh"
 source "${BASE_DIR}/modules/security.sh"
 source "${BASE_DIR}/modules/storage.sh"
 source "${BASE_DIR}/modules/scheduler.sh"
+source "${BASE_DIR}/modules/hardware.sh"
 
 ACTIVE_TAB=1
-STATUS_MSG="환영합니다! 숫자키 [1~9] 또는 [Tab]으로 이동하세요. 관리자 기능 실행 시 자동으로 sudo 비밀번호 입력창이 표시됩니다."
+STATUS_MSG="환영합니다! 숫자키 [1~9, 0] 또는 [Tab]으로 이동하세요. 관리자 기능 실행 시 자동으로 sudo 비밀번호 입력창이 표시됩니다."
 RUNNING=true
 
 # Cleanup handler on exit
@@ -42,13 +43,13 @@ show_help() {
 리눅스 서버 관리를 위한 풀스크린 TUI 대시보드 (LSM - Linux Server Manager)
 
 옵션:
-  -t, --tab <1-9>     시작할 탭 번호 지정
-                      (1:대시보드, 2:서비스/프로세스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄러)
+  -t, --tab <0-9>     시작할 탭 번호 지정
+                      (1:요약, 2:서비스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄러, 0:HDD/USB)
   -s, --snapshot      대화형 모드 대신 지정한 탭의 현재 상태를 즉시 출력 (비대화형)
   -h, --help          도움말 출력
 
 주요 단축키 (TUI 내부):
-  1 ~ 9 / Tab         탭 전환 (1:대시보드, 2:서비스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄)
+  1 ~ 9, 0 / Tab      탭 전환 (1:요약, 2:서비스, 3:로그, 4:방화벽, 5:도커, 6:패키지, 7:보안, 8:스토리지, 9:스케줄, 0:HDD/USB)
   A                   관리자(sudo) 비밀번호 즉시 인증 (또는 관리자 기능 실행 시 자동 프롬프트)
   ↑ / ↓ (j / k)       목록 위/아래 이동
   PgUp / PgDn         목록 페이지 단위 이동
@@ -77,6 +78,7 @@ run_snapshot() {
         7) render_security_tab ;;
         8) render_storage_tab ;;
         9) render_scheduler_tab ;;
+        0) render_hardware_tab ;;
     esac
     printf "\033[?7h\033[0m\n"
 }
@@ -88,7 +90,7 @@ open_quick_menu() {
         return
     fi
     local choice
-    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 22 74 12 \
+    choice=$(whiptail --title "LSM 빠른 작업 메뉴 (Quick Actions)" --menu "실행할 서버 관리 작업을 선택하세요:" 23 76 13 \
         "1" "대시보드 (CPU / 메모리 / GPU / 디스크 I/O / 네트워크)" \
         "2" "서비스 및 프로세스 제어 (systemd / kill)" \
         "3" "실시간 로그 뷰어 및 검색 (journalctl / syslog)" \
@@ -98,13 +100,14 @@ open_quick_menu() {
         "7" "시스템 보안 감사 및 취약점 점검" \
         "8" "스토리지 심층 분석 & 디스크 용량 정리 (대용량 파일/저널 정리)" \
         "9" "스케줄러 관리 (Crontab 및 systemd 타이머 통합 관리)" \
+        "0" "물리 디스크(HDD/SSD/SMART) 및 USB 외부 디바이스 상세 조회" \
         "sudo" "관리자(sudo) 비밀번호 입력 및 권한 활성화" \
         "upgrade" "패키지 인덱스 갱신 및 전체 업그레이드 즉시 실행" \
         "clean" "시스템 저널 로그(7일) 및 APT 캐시 원클릭 정리" \
         3>&1 1>&2 2>&3) || return 0
 
     case "$choice" in
-        [1-9])
+        [0-9])
             ACTIVE_TAB="$choice"
             STATUS_MSG="${choice}번 탭으로 이동했습니다."
             ;;
@@ -166,6 +169,7 @@ reset_tab_caches() {
     PKG_LOADED=false
     STORAGE_LOADED=false
     SCHED_LOADED=false
+    HW_LOADED=false
 }
 
 # Parse CLI flags
@@ -223,32 +227,45 @@ while [[ "$RUNNING" == true ]]; do
         7) render_security_tab ;;
         8) render_storage_tab ;;
         9) render_scheduler_tab ;;
+        0) render_hardware_tab ;;
         *) ACTIVE_TAB=1; render_overview_tab ;;
     esac
 
     KEY=$(read_key)
     [[ "$KEY" == "TIMEOUT" ]] && continue
 
-    # Global navigation hotkeys
+    # Global navigation hotkeys (tabs order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 0 -> 1)
     case "$KEY" in
         q|Q)
             RUNNING=false
             continue
             ;;
-        [1-9])
+        [0-9])
             ACTIVE_TAB="$KEY"
             reset_tab_caches
             STATUS_MSG=""
             continue
             ;;
         TAB)
-            ACTIVE_TAB=$(( (ACTIVE_TAB % 9) + 1 ))
+            if (( ACTIVE_TAB == 9 )); then
+                ACTIVE_TAB=0
+            elif (( ACTIVE_TAB == 0 )); then
+                ACTIVE_TAB=1
+            else
+                ACTIVE_TAB=$(( ACTIVE_TAB + 1 ))
+            fi
             reset_tab_caches
             STATUS_MSG=""
             continue
             ;;
         SHIFT_TAB)
-            ACTIVE_TAB=$(( ((ACTIVE_TAB - 2 + 9) % 9) + 1 ))
+            if (( ACTIVE_TAB == 1 )); then
+                ACTIVE_TAB=0
+            elif (( ACTIVE_TAB == 0 )); then
+                ACTIVE_TAB=9
+            else
+                ACTIVE_TAB=$(( ACTIVE_TAB - 1 ))
+            fi
             reset_tab_caches
             STATUS_MSG=""
             continue
@@ -279,5 +296,6 @@ while [[ "$RUNNING" == true ]]; do
         7) handle_security_key "$KEY" ;;
         8) handle_storage_key "$KEY" ;;
         9) handle_scheduler_key "$KEY" ;;
+        0) handle_hardware_key "$KEY" ;;
     esac
 done

@@ -75,7 +75,7 @@ render_logs_tab() {
         done
     fi
 
-    draw_bottom_bar "${C_CYAN}[s/←/→]${C_WHITE}소스변경 ${C_CYAN}[↑/↓]${C_WHITE}스크롤 ${C_CYAN}[/]${C_WHITE}검색필터 ${C_CYAN}[u]${C_WHITE}유닛지정 ${C_CYAN}[f]${C_WHITE}실시간스트리밍(Follow) ${C_CYAN}[0]${C_WHITE}최신으로"
+    draw_bottom_bar "${C_CYAN}[s/←/→]${C_WHITE}소스변경 ${C_CYAN}[↑/↓]${C_WHITE}스크롤 ${C_CYAN}[/]${C_WHITE}검색필터 ${C_CYAN}[u]${C_WHITE}유닛지정 ${C_CYAN}[f]${C_WHITE}실시간스트리밍(Follow) ${C_CYAN}[b]${C_WHITE}최신으로"
     buf_flush
 }
 
@@ -107,7 +107,7 @@ handle_logs_key() {
             (( LOG_SCROLL -= 15 ))
             (( LOG_SCROLL < 0 )) && LOG_SCROLL=0
             ;;
-        0)
+        b)
             LOG_SCROLL=0
             STATUS_MSG="가장 최신 로그 위치로 이동했습니다."
             ;;

@@ -125,7 +125,7 @@ draw_top_bar() {
     buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} 🐧 LSM (Linux Server Manager) ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ 권한: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
 
     local tabs=(
-        "1:대시보드"
+        "1:요약"
         "2:서비스"
         "3:로그"
         "4:방화벽"
@@ -134,12 +134,14 @@ draw_top_bar() {
         "7:보안"
         "8:스토리지"
         "9:스케줄"
+        "0:HDD/USB"
     )
 
     local tab_line=""
     local idx=1
     for t in "${tabs[@]}"; do
-        if (( idx == active_tab )); then
+        local tab_num=$(( idx == 10 ? 0 : idx ))
+        if (( tab_num == active_tab )); then
             tab_line+="${BG_TAB_ACTIVE}[${t}]${C_RESET} "
         else
             tab_line+="${BG_TAB_INACTIVE} ${t} ${C_RESET} "
@@ -162,7 +164,7 @@ draw_bottom_bar() {
         draw_hr "─" "$C_GRAY"
     fi
     FRAME_BUF+="\033[${TERM_LINES};1H"
-    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-9/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
+    buf_append "${BG_FOOTER}${C_WHITE} ${C_BOLD}단축키:${C_RESET}${BG_FOOTER} ${help_text} │ ${C_CYAN}[1-9,0/Tab]${C_WHITE}탭 ${C_CYAN}[A]${C_WHITE}sudo ${C_CYAN}[g]${C_WHITE}메뉴 ${C_CYAN}[q]${C_WHITE}종료\033[K${C_RESET}"
 }
 
 # Prompt user for single line input at the bottom of the screen
