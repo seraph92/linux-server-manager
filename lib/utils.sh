@@ -31,11 +31,9 @@ fit_str() {
     local clean
     clean=$(printf "%s" "$str" | strip_ansi | tr -d '\r\n')
     local char_len=${#clean}
-    local byte_len
-    LC_ALL=C byte_len=${#clean}
 
-    # Fast path for pure ASCII strings (byte_len == char_len)
-    if (( byte_len == char_len )); then
+    # Fast path for pure ASCII strings
+    if [[ "$clean" != *[![:ascii:]]* ]]; then
         if (( char_len > width )); then
             if (( width > 2 )); then
                 printf "%s.." "${clean:0:$((width-2))}"
@@ -49,15 +47,26 @@ fit_str() {
     fi
 
     # Multi-byte (Korean/UTF-8) aware truncation and padding
-    local vis_w
-    vis_w=$(printf "%s" "$clean" | wc -L 2>/dev/null || echo "$char_len")
+    local vis_w=0 i ch ch_w
+    for (( i=0; i<char_len; i++ )); do
+        ch="${clean:$i:1}"
+        if [[ "$ch" == [![:ascii:]] ]]; then
+            (( vis_w += 2 ))
+        else
+            (( vis_w += 1 ))
+        fi
+    done
+
     if (( vis_w > width )); then
         local target=$(( width > 2 ? width - 2 : width ))
-        local out="" cur_w=0 i ch ch_w
+        local out="" cur_w=0
         for (( i=0; i<char_len; i++ )); do
             ch="${clean:$i:1}"
-            LC_ALL=C ch_w=${#ch}
-            (( ch_w > 1 )) && ch_w=2 || ch_w=1
+            if [[ "$ch" == [![:ascii:]] ]]; then
+                ch_w=2
+            else
+                ch_w=1
+            fi
             if (( cur_w + ch_w > target )); then
                 break
             fi

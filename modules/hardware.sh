@@ -181,7 +181,7 @@ render_hardware_tab() {
     buf_line " ${C_BOLD}SMART 진단:${C_RESET} ${smart_status} │ ${C_BOLD}외장/USB 핫플러그 로그:${C_RESET} ${C_CYAN}[l] 키${C_RESET}"
     draw_hr "─" "$C_GRAY"
 
-    buf_line " ${C_BOLD}${C_CYAN}$(printf "%-14s %-14s %-10s %-24s %-20s %-10s %s" "장치/버스" "종류(TYPE)" "용량/속도" "모델명 / 디바이스 설명" "시리얼 / USB ID" "펌웨어/전력" "인터페이스/마운트")${C_RESET}"
+    buf_line " ${C_BOLD}${C_CYAN}$(printf "%-14s %-16s %-10s %-24s %-20s %-10s %s" "장치/버스" "종류(TYPE)" "용량/속도" "모델명 / 디바이스 설명" "시리얼 / USB ID" "펌웨어/전력" "인터페이스/마운트")${C_RESET}"
 
     local list_height=$(( TERM_LINES - 11 ))
     (( list_height < 5 )) && list_height=5
@@ -193,7 +193,7 @@ render_hardware_tab() {
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
 
-        local extra_w=$(( TERM_COLS - 98 ))
+        local extra_w=$(( TERM_COLS - 100 ))
         (( extra_w < 12 )) && extra_w=12
 
         local i
@@ -205,23 +205,23 @@ render_hardware_tab() {
                 IFS='|' read -r _ dname mtag sz model serial fw tran_sched mounts <<< "$entry"
                 local extra_str="${tran_sched} → ${mounts}"
                 if (( i == HW_CURSOR )); then
-                    buf_line "${BG_SELECTED}▶ $(fit_str "/dev/$dname" 14) $(fit_str "$mtag" 14) $(fit_str "$sz" 10) $(fit_str "$model" 24) $(fit_str "$serial" 20) $(fit_str "$fw" 10) $(fit_str "$extra_str" "$extra_w")${C_RESET}"
+                    buf_line "${BG_SELECTED}▶ $(fit_str "/dev/$dname" 14) $(fit_str "$mtag" 16) $(fit_str "$sz" 10) $(fit_str "$model" 24) $(fit_str "$serial" 20) $(fit_str "$fw" 10) $(fit_str "$extra_str" "$extra_w")${C_RESET}"
                 else
                     local tag_col="$C_GREEN"
                     [[ "$mtag" == *HDD* ]] && tag_col="$C_YELLOW"
                     [[ "$mtag" == *USB* || "$mtag" == *외장* ]] && tag_col="$C_MAGENTA"
                     [[ "$mtag" == *ODD* ]] && tag_col="$C_CYAN"
-                    buf_line "  ${C_BOLD}$(fit_str "/dev/$dname" 14)${C_RESET} ${tag_col}$(fit_str "$mtag" 14)${C_RESET} ${C_CYAN}$(fit_str "$sz" 10)${C_RESET} $(fit_str "$model" 24) ${C_GRAY}$(fit_str "$serial" 20)${C_RESET} $(fit_str "$fw" 10) $(fit_str "$extra_str" "$extra_w")${C_RESET}"
+                    buf_line "  ${C_BOLD}$(fit_str "/dev/$dname" 14)${C_RESET} ${tag_col}$(fit_str "$mtag" 16)${C_RESET} ${C_CYAN}$(fit_str "$sz" 10)${C_RESET} $(fit_str "$model" 24) ${C_GRAY}$(fit_str "$serial" 20)${C_RESET} $(fit_str "$fw" 10) $(fit_str "$extra_str" "$extra_w")${C_RESET}"
                 fi
             else
                 IFS='|' read -r _ bus_dev uver spd desc vid_pid pwr <<< "$entry"
                 if (( i == HW_CURSOR )); then
-                    buf_line "${BG_SELECTED}▶ $(fit_str "$bus_dev" 14) $(fit_str "$uver" 14) $(fit_str "$spd" 10) $(fit_str "$desc" 24) $(fit_str "$vid_pid" 20) $(fit_str "$pwr" 10) $(fit_str "USB Bus Device" "$extra_w")${C_RESET}"
+                    buf_line "${BG_SELECTED}▶ $(fit_str "$bus_dev" 14) $(fit_str "$uver" 16) $(fit_str "$spd" 10) $(fit_str "$desc" 24) $(fit_str "$vid_pid" 20) $(fit_str "$pwr" 10) $(fit_str "USB Bus Device" "$extra_w")${C_RESET}"
                 else
                     local u_col="$C_CYAN"
                     [[ "$uver" == *외부장치* ]] && u_col="$C_MAGENTA"
                     [[ "$uver" == *루트허브* ]] && u_col="$C_GRAY"
-                    buf_line "  $(fit_str "$bus_dev" 14) ${u_col}$(fit_str "$uver" 14)${C_RESET} $(fit_str "$spd" 10) $(fit_str "$desc" 24) ${C_YELLOW}$(fit_str "$vid_pid" 20)${C_RESET} $(fit_str "$pwr" 10) ${C_GRAY}$(fit_str "USB Bus Device" "$extra_w")${C_RESET}"
+                    buf_line "  $(fit_str "$bus_dev" 14) ${u_col}$(fit_str "$uver" 16)${C_RESET} $(fit_str "$spd" 10) $(fit_str "$desc" 24) ${C_YELLOW}$(fit_str "$vid_pid" 20)${C_RESET} $(fit_str "$pwr" 10) ${C_GRAY}$(fit_str "USB Bus Device" "$extra_w")${C_RESET}"
                 fi
             fi
         done
