@@ -270,9 +270,25 @@ render_overview_tab() {
     cpu_model=$(awk -F: '/model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' /proc/cpuinfo)
     local cpu_temp
     cpu_temp=$(get_cpu_package_temp)
+    local virt_badge="${C_GRAY}미지원${C_RESET}"
+    local cpu_flags_line
+    cpu_flags_line=$(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo 2>/dev/null)
+    if [[ " $cpu_flags_line " == *" vmx "* ]]; then
+        if [[ -e /dev/kvm ]]; then
+            virt_badge="${C_GREEN}VT-x(KVM)${C_RESET}"
+        else
+            virt_badge="${C_YELLOW}VT-x(No KVM)${C_RESET}"
+        fi
+    elif [[ " $cpu_flags_line " == *" svm "* ]]; then
+        if [[ -e /dev/kvm ]]; then
+            virt_badge="${C_GREEN}AMD-V(KVM)${C_RESET}"
+        else
+            virt_badge="${C_YELLOW}AMD-V(No KVM)${C_RESET}"
+        fi
+    fi
 
     draw_section_header "시스템 요약 (System Summary)" "가동시간: ${C_GREEN}${uptime_str}${C_RESET}"
-    buf_line " ${C_BOLD}OS 배포판:${C_RESET} $(fit_str "$os_name" 34) ${C_BOLD}커널 버전:${C_RESET} ${kernel}"
+    buf_line " ${C_BOLD}OS 배포판:${C_RESET} $(fit_str "$os_name" 34) ${C_BOLD}커널 버전:${C_RESET} ${kernel} │ ${C_BOLD}가상화:${C_RESET} ${virt_badge}"
     buf_line " ${C_BOLD}CPU 모델 :${C_RESET} $(fit_str "${cpu_model:-Generic CPU} (${cpu_cores}C)" 34) ${C_BOLD}Load Avg :${C_RESET} ${C_YELLOW}${l1}${C_RESET}/${l5}/${l15} │ 온도: $(format_temp_badge "$cpu_temp")"
 
     # 2. CPU / Memory / Swap Gauges
@@ -340,8 +356,97 @@ render_overview_tab() {
         buf_line " $(printf "%-8s %-10s ${C_YELLOW}%-8s${C_RESET} ${C_CYAN}%-8s${C_RESET} %-10s %s" "$pid" "$(fit_str "$user" 10)" "${cpu}%" "${mem}%" "$stat" "$(fit_str "$comm" "$comm_w")")"
     done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null | head -n "$proc_limit")
 
-    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} ${C_CYAN}[v]${C_WHITE}GPU/온도상세 │ ${C_CYAN}[2]${C_WHITE}서비스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지 ${C_CYAN}[7]${C_WHITE}보안"
+    draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} ${C_CYAN}[c]${C_WHITE}CPU/가상화 ${C_CYAN}[v]${C_WHITE}GPU/온도 │ ${C_CYAN}[2]${C_WHITE}서비스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지 ${C_CYAN}[7]${C_WHITE}보안"
     buf_flush
+}
+
+render_cpu_detail_report() {
+    local flags_str
+    flags_str=" $(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo 2>/dev/null) "
+    has_flag() { [[ "$flags_str" == *" $1 "* ]]; }
+    badge_yn() {
+        if has_flag "$1"; then
+            printf "\033[1;32m✔ 지원 (%s)\033[0m" "$1"
+        else
+            printf "\033[0;90m✖ 미지원 (%s)\033[0m" "$1"
+        fi
+    }
+
+    echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "\033[1;36m 🖥  CPU 아키텍처, 가상화(VT-x/AMD-V/KVM) 및 명령어 특성 상세 리포트\033[0m"
+    echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+
+    echo -e "\n\033[1;33m[1. 기본 아키텍처, 토폴로지 및 캐시]\033[0m"
+    LC_ALL=C lscpu 2>/dev/null | grep -E '^(Architecture|CPU op-mode|Address sizes|Vendor ID|Model name|CPU\(s\)|Thread\(s\) per core|Core\(s\) per socket|Socket\(s\)|NUMA node\(s\)|CPU max MHz|CPU min MHz|Virtualization|L1d|L1i|L2|L3)' | sed 's/^/  /'
+
+    local gov_file="/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
+    if [[ -r "$gov_file" ]]; then
+        printf "  %-30s %s\n" "Scaling Governor:" "$(cat "$gov_file" 2>/dev/null)"
+    fi
+    printf "  %-30s " "Core Frequencies (MHz):"
+    awk '/^cpu MHz/{printf "%.0f ", $4}' /proc/cpuinfo 2>/dev/null
+    echo ""
+
+    echo -e "\n\033[1;33m[2. 하드웨어 가상화 및 하이퍼바이저 (Virtualization & KVM)]\033[0m"
+    local virt_env="베어메탈 (Physical Host)"
+    if has_flag "hypervisor"; then
+        virt_env="가상머신 내부 (Guest VM: $(systemd-detect-virt 2>/dev/null || echo hypervisor))"
+    fi
+    printf "  • %-28s : %s\n" "실행 환경" "$virt_env"
+    printf "  • %-28s : %b\n" "Intel VT-x (vmx)" "$(badge_yn vmx)"
+    printf "  • %-28s : %b\n" "AMD-V (svm)" "$(badge_yn svm)"
+    printf "  • %-28s : %b\n" "SLAT 2단계 페이징 (EPT)" "$(badge_yn ept)"
+    printf "  • %-28s : %b\n" "가상 프로세서 ID (VPID)" "$(badge_yn vpid)"
+    printf "  • %-28s : %b\n" "가상 인터럽트 (VNMI)" "$(badge_yn vnmi)"
+
+    if [[ -e /dev/kvm ]]; then
+        echo -e "  • KVM 장치 (/dev/kvm)        : \033[1;32m✔ 활성화됨 ($(ls -l /dev/kvm | awk '{print $1, $3":"$4}'))\033[0m"
+    else
+        echo -e "  • KVM 장치 (/dev/kvm)        : \033[1;31m✖ 비활성 (BIOS 가상화 설정 또는 kvm 모듈 확인 필요)\033[0m"
+    fi
+
+    local kvm_mods
+    kvm_mods=$(awk '/^kvm/{print $1}' /proc/modules 2>/dev/null | tr '\n' ' ')
+    printf "  • %-28s : %s\n" "커널 KVM 모듈" "${kvm_mods:-로드되지 않음}"
+
+    local nested_val="-"
+    if [[ -r /sys/module/kvm_intel/parameters/nested ]]; then
+        nested_val=$(cat /sys/module/kvm_intel/parameters/nested 2>/dev/null)
+    elif [[ -r /sys/module/kvm_amd/parameters/nested ]]; then
+        nested_val=$(cat /sys/module/kvm_amd/parameters/nested 2>/dev/null)
+    fi
+    printf "  • %-28s : %s\n" "중첩 가상화 (Nested)" "$nested_val"
+
+    local iommu_devs
+    iommu_devs=$(ls /sys/class/iommu 2>/dev/null | tr '\n' ' ')
+    if [[ -n "$iommu_devs" ]]; then
+        echo -e "  • IOMMU (VT-d / AMD-Vi)      : \033[1;32m✔ 활성화됨 (${iommu_devs})\033[0m"
+    else
+        echo -e "  • IOMMU (VT-d / AMD-Vi)      : \033[0;90m○ 비활성 (PCI Passthrough 사용 시 커널 옵션 intel_iommu=on 필요)\033[0m"
+    fi
+
+    echo -e "\n\033[1;33m[3. 연산 가속, 암호화 및 하드웨어 보안 특성 (CPU Flags)]\033[0m"
+    printf "  • %-28s : %b  │  %b\n" "암호화/난수 가속" "$(badge_yn aes)" "$(badge_yn rdrand)"
+    printf "  • %-28s : %b  │  %b\n" "벡터/SIMD 연산" "$(badge_yn avx)" "$(badge_yn avx2)"
+    printf "  • %-28s : %b  │  %b\n" "고급 벡터/행렬" "$(badge_yn fma)" "$(badge_yn avx512f)"
+    printf "  • %-28s : %b  │  %b\n" "하드웨어 보안" "$(badge_yn nx)" "$(badge_yn smep)"
+    printf "  • %-28s : %b  │  %b\n" "커널 페이지 격리" "$(badge_yn pti)" "$(badge_yn smap)"
+
+    echo -e "\n\033[1;33m[4. CPU 보안 취약점 커널 완화(Mitigation) 현황]\033[0m"
+    local vf
+    for vf in /sys/devices/system/cpu/vulnerabilities/*; do
+        [[ -r "$vf" ]] || continue
+        local vname vstate
+        vname=$(basename "$vf")
+        vstate=$(cat "$vf" 2>/dev/null)
+        if [[ "$vstate" == "Not affected" ]]; then
+            printf "  • %-26s : \033[1;32m%s\033[0m\n" "$vname" "$vstate"
+        elif [[ "$vstate" == *"Vulnerable"* || "$vstate" == *"No mitigations"* ]]; then
+            printf "  • %-26s : \033[1;31m%s\033[0m\n" "$vname" "$vstate"
+        else
+            printf "  • %-26s : \033[1;36m%s\033[0m\n" "$vname" "$vstate"
+        fi
+    done
 }
 
 handle_overview_key() {
@@ -349,6 +454,9 @@ handle_overview_key() {
     case "$key" in
         r|R)
             STATUS_MSG="리소스 및 GPU 데이터를 새로고침했습니다."
+            ;;
+        c|C)
+            with_normal_term render_cpu_detail_report
             ;;
         v|V)
             with_normal_term bash -c "

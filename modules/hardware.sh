@@ -229,7 +229,7 @@ render_hardware_tab() {
         done
     fi
 
-    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[Enter]${C_WHITE}장치상세(hdparm/lsusb) ${C_CYAN}[s]${C_WHITE}SMART디스크진단 ${C_CYAN}[v]${C_WHITE}필터모드 ${C_CYAN}[l]${C_WHITE}USB연결로그 ${C_CYAN}[p]${C_WHITE}전체H/W트리 ${C_CYAN}[m]${C_WHITE}마운트제어"
+    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[Enter]${C_WHITE}상세 ${C_CYAN}[s]${C_WHITE}SMART ${C_CYAN}[c]${C_WHITE}CPU가상화 ${C_CYAN}[v]${C_WHITE}필터 ${C_CYAN}[l]${C_WHITE}USB로그 ${C_CYAN}[p]${C_WHITE}H/W트리 ${C_CYAN}[m]${C_WHITE}마운트"
     buf_flush
 }
 
@@ -322,6 +322,9 @@ handle_hardware_key() {
                 echo '=== [시스템 전체 하드웨어 요약 트리 (lshw -short)] ==='
                 lshw -short 2>/dev/null | head -n 45 || lspci
             "
+            ;;
+        c|C)
+            with_normal_term render_cpu_detail_report
             ;;
         m)
             local dev_target=""
