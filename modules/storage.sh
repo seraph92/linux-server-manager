@@ -85,10 +85,12 @@ render_storage_tab() {
 
     # Partition & Inode quick bar
     draw_section_header "파티션 용량 및 Inode 사용 현황 (Partitions & Inodes)"
+    local part_rows=0
     while read -r fs size used avail pct ipct mount; do
         local p_num="${pct%%%}"
         [[ ! "$p_num" =~ ^[0-9]+$ ]] && continue
         buf_line " • ${C_BOLD}$(fit_str "$mount" 18)${C_RESET} $(render_bar "$p_num" 14)  용량: ${used}/${size} (여유: ${C_GREEN}${avail}${C_RESET}) │ Inode 사용률: ${C_CYAN}${ipct}${C_RESET} (${fs})"
+        ((part_rows++))
     done < <(df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' | while read -r fs sz us av pc mt; do
         ipct=$(df -iP "$mt" 2>/dev/null | awk 'NR==2 {print $5}')
         echo "$fs $sz $us $av $pc ${ipct:-0%} $mt"
@@ -101,11 +103,13 @@ render_storage_tab() {
     (( list_height < 4 )) && list_height=4
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         buf_line " ${C_YELLOW}표시할 항목이 없거나 권한이 부족합니다. ([A] 키로 sudo 인증 또는 [p] 키로 경로 변경)${C_RESET}"
     else
         local start_idx=$(( (STORAGE_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds $(( 10 + part_rows )) "$start_idx" "$end_idx"
 
         local path_w=$(( TERM_COLS - 42 ))
         (( path_w < 20 )) && path_w=20

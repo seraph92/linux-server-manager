@@ -171,6 +171,7 @@ wait_for_key() {
 
 # Temporarily restore terminal for interactive subshells (apt upgrade, journalctl -f, docker exec, etc.)
 with_normal_term() {
+    disable_mouse 2>/dev/null || true
     printf "\033[?7h" >/dev/tty 2>/dev/null || true
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
@@ -182,6 +183,7 @@ with_normal_term() {
     stty -echo -icanon </dev/tty 2>/dev/null || true
     tput smcup 2>/dev/null || true
     tput civis 2>/dev/null || true
+    [[ "${MOUSE_ENABLED:-false}" == true ]] && enable_mouse 2>/dev/null || true
     return $rc
 }
 

@@ -135,6 +135,7 @@ render_packages_tab() {
     (( list_height < 5 )) && list_height=5
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         if [[ "$PKG_VIEW_MODE" == "upgradable" ]]; then
             buf_line " ${C_GREEN}✔ 모든 패키지가 최신 상태이거나 조건에 맞는 항목이 없습니다. ([u] 키로 저장소 인덱스를 갱신해 보세요)${C_RESET}"
         else
@@ -144,6 +145,7 @@ render_packages_tab() {
         local start_idx=$(( (PKG_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds 9 "$start_idx" "$end_idx"
 
         local suite_w=$(( TERM_COLS - 82 ))
         (( suite_w < 10 )) && suite_w=10

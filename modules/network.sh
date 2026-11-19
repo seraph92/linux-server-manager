@@ -72,11 +72,13 @@ render_network_tab() {
     (( list_height < 5 )) && list_height=5
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         buf_line " ${C_YELLOW}조건에 맞는 리스닝 포트가 없습니다.${C_RESET}"
     else
         local start_idx=$(( (NET_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds 9 "$start_idx" "$end_idx"
 
         local i
         for (( i = start_idx; i < end_idx; i++ )); do

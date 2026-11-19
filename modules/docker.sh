@@ -102,11 +102,13 @@ render_docker_tab() {
     (( list_height < 5 )) && list_height=5
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         buf_line " ${C_YELLOW}생성된 도커 컨테이너가 없습니다.${C_RESET}"
     else
         local start_idx=$(( (DOCKER_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds 8 "$start_idx" "$end_idx"
 
         local ports_w=$(( TERM_COLS - 88 ))
         (( ports_w < 10 )) && ports_w=10

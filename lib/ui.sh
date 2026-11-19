@@ -26,6 +26,30 @@ BG_FOOTER="\033[48;5;235m"
 TERM_COLS=100
 TERM_LINES=30
 
+# Mouse hit-testing state
+declare -a TAB_HIT_START=()
+declare -a TAB_HIT_END=()
+declare -a TAB_HIT_NUM=()
+LIST_START_ROW=0
+LIST_PAGE_START=0
+LIST_PAGE_END=0
+MOUSE_ENABLED=false
+
+enable_mouse() {
+    MOUSE_ENABLED=true
+    printf "\033[?1000h\033[?1006h"
+}
+
+disable_mouse() {
+    printf "\033[?1000l\033[?1006l"
+}
+
+set_list_bounds() {
+    LIST_START_ROW="$1"
+    LIST_PAGE_START="$2"
+    LIST_PAGE_END="$3"
+}
+
 # Screen frame buffer for flicker-free rendering
 FRAME_BUF=""
 
@@ -139,8 +163,28 @@ draw_top_bar() {
 
     local tab_line=""
     local idx=1
+    local col_pos=1
+    TAB_HIT_START=()
+    TAB_HIT_END=()
+    TAB_HIT_NUM=()
+
     for t in "${tabs[@]}"; do
         local tab_num=$(( idx == 10 ? 0 : idx ))
+        local tw=0 ci ch
+        for (( ci=0; ci<${#t}; ci++ )); do
+            ch="${t:$ci:1}"
+            if [[ "$ch" == [![:ascii:]] ]]; then
+                (( tw += 2 ))
+            else
+                (( tw += 1 ))
+            fi
+        done
+        local btn_w=$(( tw + 2 ))
+        TAB_HIT_START+=("$col_pos")
+        TAB_HIT_END+=("$(( col_pos + btn_w - 1 ))")
+        TAB_HIT_NUM+=("$tab_num")
+        (( col_pos += btn_w + 1 ))
+
         if (( tab_num == active_tab )); then
             tab_line+="${BG_TAB_ACTIVE}[${t}]${C_RESET} "
         else

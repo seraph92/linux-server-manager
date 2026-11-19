@@ -187,11 +187,13 @@ render_hardware_tab() {
     (( list_height < 5 )) && list_height=5
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         buf_line " ${C_YELLOW}감지된 하드웨어 디바이스가 없습니다.${C_RESET}"
     else
         local start_idx=$(( (HW_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds 9 "$start_idx" "$end_idx"
 
         local extra_w=$(( TERM_COLS - 100 ))
         (( extra_w < 12 )) && extra_w=12

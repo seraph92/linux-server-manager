@@ -139,11 +139,13 @@ render_scheduler_tab() {
     (( list_height < 5 )) && list_height=5
 
     if (( total == 0 )); then
+        set_list_bounds 0 0 0
         buf_line " ${C_YELLOW}등록된 스케줄 작업이 없습니다. ([a] 키를 눌러 새 크론 작업을 추가해 보세요)${C_RESET}"
     else
         local start_idx=$(( (SCHED_CURSOR / list_height) * list_height ))
         local end_idx=$(( start_idx + list_height ))
         (( end_idx > total )) && end_idx=$total
+        set_list_bounds 8 "$start_idx" "$end_idx"
 
         local i
         for (( i = start_idx; i < end_idx; i++ )); do

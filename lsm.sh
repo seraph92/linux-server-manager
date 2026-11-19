@@ -29,6 +29,7 @@ RUNNING=true
 # Cleanup handler on exit
 cleanup_term() {
     LSM_SUDO_PASS=""
+    disable_mouse 2>/dev/null || true
     printf "\033[?7h\033[0m" 2>/dev/null || true
     tput rmcup 2>/dev/null || true
     tput cnorm 2>/dev/null || true
@@ -153,6 +154,18 @@ read_key() {
             "[5") IFS= read -rsn1 -t 0.02 _ || true; echo "PGUP" ;;
             "[6") IFS= read -rsn1 -t 0.02 _ || true; echo "PGDN" ;;
             "[Z") echo "SHIFT_TAB" ;;
+            "[<")
+                local m_buf="" m_ch=""
+                while IFS= read -rsn1 -t 0.05 m_ch; do
+                    if [[ "$m_ch" == "M" || "$m_ch" == "m" ]]; then
+                        echo "MOUSE:${m_buf}:${m_ch}"
+                        return
+                    fi
+                    m_buf+="$m_ch"
+                    (( ${#m_buf} > 24 )) && break
+                done
+                echo "ESC"
+                ;;
             *)    echo "ESC" ;;
         esac
     elif [[ "$key" == $'\t' ]]; then
@@ -170,6 +183,87 @@ reset_tab_caches() {
     STORAGE_LOADED=false
     SCHED_LOADED=false
     HW_LOADED=false
+    set_list_bounds 0 0 0
+}
+
+# Handle SGR Mouse Events: MOUSE:btn;x;y:M|m
+# Sets MOUSE_DISPATCH_KEY if the click/scroll should trigger a tab key handler
+MOUSE_DISPATCH_KEY=""
+handle_mouse_event() {
+    MOUSE_DISPATCH_KEY=""
+    local ev="$1"
+    local payload="${ev#MOUSE:}"
+    local state="${payload##*:}"
+    local coords="${payload%:*}"
+    local btn x y
+    IFS=';' read -r btn x y <<< "$coords"
+
+    # Ignore button release events ('m')
+    [[ "$state" == "m" ]] && return 0
+
+    # Scroll Wheel Up / Down
+    if (( btn == 64 )); then
+        MOUSE_DISPATCH_KEY="UP"
+        return 0
+    elif (( btn == 65 )); then
+        MOUSE_DISPATCH_KEY="DOWN"
+        return 0
+    fi
+
+    # Left Mouse Click (btn == 0)
+    if (( btn == 0 )); then
+        # 1. Row 2: Tab Bar Click
+        if (( y == 2 )); then
+            local ti
+            for (( ti=0; ti<${#TAB_HIT_NUM[@]}; ti++ )); do
+                if (( x >= TAB_HIT_START[ti] && x <= TAB_HIT_END[ti] )); then
+                    ACTIVE_TAB="${TAB_HIT_NUM[$ti]}"
+                    reset_tab_caches
+                    STATUS_MSG=""
+                    return 0
+                fi
+            done
+        fi
+
+        # 2. Row 1: Top Header sudo badge click
+        if (( y == 1 && x >= 45 )); then
+            if has_sudo_access; then
+                STATUS_MSG="이미 관리자(sudo) 권한이 인증되어 있습니다."
+            else
+                ensure_sudo
+                reset_tab_caches
+            fi
+            return 0
+        fi
+
+        # 3. List Row Click (select row; clicking already-selected row triggers ENTER)
+        if (( LIST_START_ROW > 0 && y >= LIST_START_ROW )); then
+            local visible_cnt=$(( LIST_PAGE_END - LIST_PAGE_START ))
+            if (( y < LIST_START_ROW + visible_cnt )); then
+                local clicked_idx=$(( LIST_PAGE_START + y - LIST_START_ROW ))
+                local cur_var=""
+                case "$ACTIVE_TAB" in
+                    2) cur_var="SVC_CURSOR" ;;
+                    4) cur_var="NET_CURSOR" ;;
+                    5) cur_var="DOCKER_CURSOR" ;;
+                    6) cur_var="PKG_CURSOR" ;;
+                    8) cur_var="STORAGE_CURSOR" ;;
+                    9) cur_var="SCHED_CURSOR" ;;
+                    0) cur_var="HW_CURSOR" ;;
+                esac
+                if [[ -n "$cur_var" ]]; then
+                    local prev_val="${!cur_var:-0}"
+                    if (( prev_val == clicked_idx )); then
+                        MOUSE_DISPATCH_KEY="ENTER"
+                    else
+                        printf -v "$cur_var" "%d" "$clicked_idx"
+                    fi
+                fi
+                return 0
+            fi
+        fi
+    fi
+    return 0
 }
 
 # Parse CLI flags
@@ -210,6 +304,7 @@ sample_cpu_and_net
 tput smcup 2>/dev/null || true
 tput civis 2>/dev/null || true
 stty -echo -icanon 2>/dev/null || true
+enable_mouse
 
 # Main Event Loop
 while [[ "$RUNNING" == true ]]; do
@@ -233,6 +328,15 @@ while [[ "$RUNNING" == true ]]; do
 
     KEY=$(read_key)
     [[ "$KEY" == "TIMEOUT" ]] && continue
+
+    if [[ "$KEY" == MOUSE:* ]]; then
+        handle_mouse_event "$KEY"
+        if [[ -n "$MOUSE_DISPATCH_KEY" ]]; then
+            KEY="$MOUSE_DISPATCH_KEY"
+        else
+            continue
+        fi
+    fi
 
     # Global navigation hotkeys (tabs order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8 -> 9 -> 0 -> 1)
     case "$KEY" in
