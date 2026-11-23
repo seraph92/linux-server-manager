@@ -4,6 +4,7 @@
 STORAGE_CURSOR=0
 STORAGE_MODE="dirs"   # "dirs" (directory size ranking) or "files" (large files >20MB)
 STORAGE_PATH="/var"
+is_macos && STORAGE_PATH="$HOME"
 STORAGE_LOADED=false
 STORAGE_JOURNAL_SIZE="확인 중"
 STORAGE_APT_CACHE_SIZE="0 KB"
@@ -23,10 +24,15 @@ load_storage_data() {
     STORAGE_ITEMS=()
     STORAGE_PATHS=()
 
-    # Journal disk usage
-    STORAGE_JOURNAL_SIZE=$(journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\1/' || echo "N/A")
-    if [[ -d /var/cache/apt/archives ]]; then
-        STORAGE_APT_CACHE_SIZE=$(du -sh /var/cache/apt/archives 2>/dev/null | awk '{print $1}')
+    # Journal / Cache disk usage
+    if is_macos; then
+        STORAGE_JOURNAL_SIZE=$(du -sh "$HOME/Library/Logs" 2>/dev/null | awk '{print $1}' || echo "N/A")
+        STORAGE_APT_CACHE_SIZE=$(du -sh "$HOME/Library/Caches" 2>/dev/null | awk '{print $1}' || echo "N/A")
+    else
+        STORAGE_JOURNAL_SIZE=$(journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\1/' || echo "N/A")
+        if [[ -d /var/cache/apt/archives ]]; then
+            STORAGE_APT_CACHE_SIZE=$(du -sh /var/cache/apt/archives 2>/dev/null | awk '{print $1}')
+        fi
     fi
 
     local du_cmd="du"
@@ -37,23 +43,37 @@ load_storage_data() {
     fi
 
     if [[ "$STORAGE_MODE" == "dirs" ]]; then
+        local du_depth_flag="--max-depth=1"
+        is_macos && du_depth_flag="-d 1"
         while IFS=$'\t' read -r sz path; do
             [[ -z "$path" ]] && continue
             local item_type="DIR"
             [[ -f "$path" ]] && item_type="FILE"
             local mtime
-            mtime=$(stat -c '%y' "$path" 2>/dev/null | cut -d' ' -f1 || echo "-")
+            mtime=$(get_file_mtime_iso "$path" | cut -d' ' -f1)
             STORAGE_PATHS+=("$path")
-            STORAGE_ITEMS+=("${sz}|${item_type}|${mtime}|${path}")
-        done < <($du_cmd -xh --max-depth=1 "$STORAGE_PATH" 2>/dev/null | sort -hr | head -n 60)
+            STORAGE_ITEMS+=("${sz}|${item_type}|${mtime:--}|${path}")
+        done < <($du_cmd -xh "$du_depth_flag" "$STORAGE_PATH" 2>/dev/null | sort -hr | head -n 60)
     else
-        while IFS='|' read -r sz mtime path; do
-            [[ -z "$path" ]] && continue
-            local human_sz
-            human_sz=$(format_kb $(( sz / 1024 )))
-            STORAGE_PATHS+=("$path")
-            STORAGE_ITEMS+=("${human_sz}|FILE|${mtime}|${path}")
-        done < <($find_cmd "$STORAGE_PATH" -xdev -type f -size +20M -printf '%s|%TY-%Tm-%Td|%p\n' 2>/dev/null | sort -t'|' -k1 -nr | head -n 60)
+        if is_macos; then
+            while read -r blk path; do
+                [[ -z "$path" ]] && continue
+                local human_sz
+                human_sz=$(format_kb $(( blk / 2 )))
+                local mtime
+                mtime=$(get_file_mtime_iso "$path" | cut -d' ' -f1)
+                STORAGE_PATHS+=("$path")
+                STORAGE_ITEMS+=("${human_sz}|FILE|${mtime:--}|${path}")
+            done < <($find_cmd "$STORAGE_PATH" -xdev -type f -size +20M -exec stat -f "%b %N" {} + 2>/dev/null | sort -nr | head -n 60)
+        else
+            while IFS='|' read -r sz mtime path; do
+                [[ -z "$path" ]] && continue
+                local human_sz
+                human_sz=$(format_kb $(( sz / 1024 )))
+                STORAGE_PATHS+=("$path")
+                STORAGE_ITEMS+=("${human_sz}|FILE|${mtime}|${path}")
+            done < <($find_cmd "$STORAGE_PATH" -xdev -type f -size +20M -printf '%s|%TY-%Tm-%Td|%p\n' 2>/dev/null | sort -t'|' -k1 -nr | head -n 60)
+        fi
     fi
 
     STORAGE_LOADED=true
@@ -86,13 +106,15 @@ render_storage_tab() {
     # Partition & Inode quick bar
     draw_section_header "파티션 용량 및 Inode 사용 현황 (Partitions & Inodes)"
     local part_rows=0
+    local df_cmd="df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null"
+    is_macos && df_cmd="df -h -l 2>/dev/null | grep -vE 'devfs|map '"
     while read -r fs size used avail pct ipct mount; do
         local p_num="${pct%%%}"
         [[ ! "$p_num" =~ ^[0-9]+$ ]] && continue
         buf_line " • ${C_BOLD}$(fit_str "$mount" 18)${C_RESET} $(render_bar "$p_num" 14)  용량: ${used}/${size} (여유: ${C_GREEN}${avail}${C_RESET}) │ Inode 사용률: ${C_CYAN}${ipct}${C_RESET} (${fs})"
         ((part_rows++))
-    done < <(df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' | while read -r fs sz us av pc mt; do
-        ipct=$(df -iP "$mt" 2>/dev/null | awk 'NR==2 {print $5}')
+    done < <(eval "$df_cmd" | awk 'NR>1 {print $1, $2, $3, $4, $5, $NF}' | while read -r fs sz us av pc mt; do
+        ipct=$(df -i "$mt" 2>/dev/null | awk 'NR==2 {for(i=1;i<=NF;i++) if($i ~ /%$/) print $i}' | tail -n 1)
         echo "$fs $sz $us $av $pc ${ipct:-0%} $mt"
     done | head -n 3)
 
@@ -220,7 +242,11 @@ handle_storage_key() {
             fi
             ;;
         b)
-            with_normal_term bash -c "echo '=== [블록 디바이스 및 파티션 트리 (lsblk)] ==='; lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,MOUNTPOINT,MODEL 2>/dev/null; echo ''; echo '=== [파일시스템 Inode 상세 (df -i)] ==='; df -iP -x tmpfs -x devtmpfs"
+            if is_macos; then
+                with_normal_term bash -c "echo '=== [macOS 디스크 및 APFS 볼륨 구조 (diskutil list)] ==='; diskutil list; echo ''; echo '=== [파일시스템 Inode 상세 (df -i)] ==='; df -i -l"
+            else
+                with_normal_term bash -c "echo '=== [블록 디바이스 및 파티션 트리 (lsblk)] ==='; lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,MOUNTPOINT,MODEL 2>/dev/null; echo ''; echo '=== [파일시스템 Inode 상세 (df -i)] ==='; df -iP -x tmpfs -x devtmpfs"
+            fi
             ;;
     esac
 }

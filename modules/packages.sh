@@ -12,7 +12,9 @@ declare -a PKG_ITEMS=()
 declare -a PKG_NAMES=()
 
 detect_pkg_manager() {
-    if command -v apt >/dev/null 2>&1; then
+    if is_macos && command -v brew >/dev/null 2>&1; then
+        PKG_MANAGER="brew"
+    elif command -v apt >/dev/null 2>&1; then
         PKG_MANAGER="apt"
     elif command -v dnf >/dev/null 2>&1; then
         PKG_MANAGER="dnf"
@@ -20,6 +22,8 @@ detect_pkg_manager() {
         PKG_MANAGER="yum"
     elif command -v pacman >/dev/null 2>&1; then
         PKG_MANAGER="pacman"
+    elif command -v brew >/dev/null 2>&1; then
+        PKG_MANAGER="brew"
     else
         PKG_MANAGER="unknown"
     fi
@@ -61,7 +65,7 @@ load_packages_data() {
 
                 [[ "$suite" == *"security"* ]] && ((PKG_SEC_COUNT++))
 
-                if [[ -n "$PKG_FILTER" ]] && [[ "${pkg,,} ${suite,,}" != *"${PKG_FILTER,,}"* ]]; then
+                if [[ -n "$PKG_FILTER" ]] && ! contains_ci "${pkg} ${suite}" "$PKG_FILTER"; then
                     continue
                 fi
                 PKG_NAMES+=("$pkg")
@@ -70,17 +74,40 @@ load_packages_data() {
         else
             while read -r pkg ver arch desc; do
                 [[ -z "$pkg" ]] && continue
-                if [[ -n "$PKG_FILTER" ]] && [[ "${pkg,,} ${desc,,}" != *"${PKG_FILTER,,}"* ]]; then
+                if [[ -n "$PKG_FILTER" ]] && ! contains_ci "${pkg} ${desc}" "$PKG_FILTER"; then
                     continue
                 fi
                 PKG_NAMES+=("$pkg")
                 PKG_ITEMS+=("${pkg}|${ver}|-|${arch}|${desc}")
             done < <(dpkg-query -W -f='${Package} ${Version} ${Architecture} ${binary:Summary}\n' 2>/dev/null | head -n 200)
         fi
+    elif [[ "$PKG_MANAGER" == "brew" ]]; then
+        (( PKG_TOTAL_INSTALLED == 0 )) && PKG_TOTAL_INSTALLED=$(brew list --formula 2>/dev/null | wc -l | tr -d ' ')
+        if [[ "$PKG_VIEW_MODE" == "upgradable" ]]; then
+            while read -r pkg cur_v _ new_v; do
+                [[ -z "$pkg" ]] && continue
+                cur_v="${cur_v#(}"
+                cur_v="${cur_v%)}"
+                if [[ -n "$PKG_FILTER" ]] && ! contains_ci "$pkg" "$PKG_FILTER"; then
+                    continue
+                fi
+                PKG_NAMES+=("$pkg")
+                PKG_ITEMS+=("${pkg}|${cur_v}|${new_v}|brew|homebrew")
+            done < <(brew outdated --verbose 2>/dev/null)
+        else
+            while read -r pkg ver; do
+                [[ -z "$pkg" ]] && continue
+                if [[ -n "$PKG_FILTER" ]] && ! contains_ci "$pkg" "$PKG_FILTER"; then
+                    continue
+                fi
+                PKG_NAMES+=("$pkg")
+                PKG_ITEMS+=("${pkg}|${ver}|-|brew|Homebrew Formula")
+            done < <(brew list --versions 2>/dev/null | head -n 200)
+        fi
     elif [[ "$PKG_MANAGER" == "dnf" || "$PKG_MANAGER" == "yum" ]]; then
         while read -r pkg new_ver repo; do
             [[ -z "$pkg" || "$pkg" == "Last" || "$pkg" == "Obsoleting" ]] && continue
-            if [[ -n "$PKG_FILTER" ]] && [[ "${pkg,,}" != *"${PKG_FILTER,,}"* ]]; then
+            if [[ -n "$PKG_FILTER" ]] && ! contains_ci "$pkg" "$PKG_FILTER"; then
                 continue
             fi
             PKG_NAMES+=("$pkg")
@@ -110,7 +137,9 @@ render_packages_tab() {
 
     local last_update="확인 불가"
     if [[ -f /var/cache/apt/pkgcache.bin ]]; then
-        last_update=$(stat -c '%y' /var/cache/apt/pkgcache.bin 2>/dev/null | cut -d'.' -f1)
+        last_update=$(get_file_mtime_iso /var/cache/apt/pkgcache.bin)
+    elif [[ "$PKG_MANAGER" == "brew" ]]; then
+        last_update="Homebrew"
     fi
 
     local mode_badge
@@ -120,7 +149,9 @@ render_packages_tab() {
         mode_badge="${BG_TAB_ACTIVE} [설치된 패키지 목록 (전체 ${PKG_TOTAL_INSTALLED}개 중 상위 표시)] ${C_RESET} ${C_GRAY}(v키: 업데이트 가능 보기)${C_RESET}"
     fi
 
-    draw_section_header "시스템 패키지 업데이트 및 관리 (Package Manager: ${PKG_MANAGER^^})" "최근 갱신: ${last_update}"
+    local pkg_mgr_up
+    pkg_mgr_up=$(to_upper "$PKG_MANAGER")
+    draw_section_header "시스템 패키지 업데이트 및 관리 (Package Manager: ${pkg_mgr_up})" "최근 갱신: ${last_update}"
     buf_line " ${C_BOLD}전체 설치됨:${C_RESET} ${C_CYAN}${PKG_TOTAL_INSTALLED}개${C_RESET} │ ${C_BOLD}재부팅 필요:${C_RESET} ${reboot_badge} │ ${C_BOLD}검색 필터:${C_RESET} ${PKG_FILTER:-없음 (/ 키)}"
     buf_line " ${C_BOLD}조회 모드  :${C_RESET} ${mode_badge}"
     draw_hr "─" "$C_GRAY"
@@ -209,7 +240,11 @@ handle_packages_key() {
             STATUS_MSG="패키지 검색 필터: '${PKG_FILTER:-전체}'"
             ;;
         u)
-            if [[ "$PKG_MANAGER" == "apt" ]]; then
+            if [[ "$PKG_MANAGER" == "brew" ]]; then
+                with_normal_term brew update
+                PKG_LOADED=false
+                STATUS_MSG="Homebrew 저장소 갱신(brew update)을 완료했습니다."
+            elif [[ "$PKG_MANAGER" == "apt" ]]; then
                 with_privileged_term apt update
                 PKG_LOADED=false
                 STATUS_MSG="패키지 저장소 인덱스(apt update) 갱신을 완료했습니다."
@@ -221,7 +256,9 @@ handle_packages_key() {
             ;;
         U)
             if prompt_confirm "업그레이드 가능한 전체 패키지(${total}개)를 일괄 업그레이드하시겠습니까?"; then
-                if [[ "$PKG_MANAGER" == "apt" ]]; then
+                if [[ "$PKG_MANAGER" == "brew" ]]; then
+                    with_normal_term brew upgrade
+                elif [[ "$PKG_MANAGER" == "apt" ]]; then
                     with_privileged_term apt upgrade -y
                 elif [[ "$PKG_MANAGER" == "dnf" || "$PKG_MANAGER" == "yum" ]]; then
                     with_privileged_term "$PKG_MANAGER" upgrade -y
@@ -234,7 +271,9 @@ handle_packages_key() {
         s)
             if [[ -n "$target" ]]; then
                 if prompt_confirm "선택한 '${target}' 패키지를 최신 버전으로 업데이트하시겠습니까?"; then
-                    if [[ "$PKG_MANAGER" == "apt" ]]; then
+                    if [[ "$PKG_MANAGER" == "brew" ]]; then
+                        with_normal_term brew upgrade "$target"
+                    elif [[ "$PKG_MANAGER" == "apt" ]]; then
                         with_privileged_term apt install --only-upgrade -y "$target"
                     else
                         with_privileged_term "$PKG_MANAGER" upgrade -y "$target"
@@ -249,8 +288,13 @@ handle_packages_key() {
             new_pkg=$(prompt_input "새로 설치할 패키지 이름 입력 (공백 구분으로 여러 개 가능):" "")
             if [[ -n "$new_pkg" ]]; then
                 if prompt_confirm "'${new_pkg}' 패키지를 설치(install)하시겠습니까?"; then
-                    # shellcheck disable=SC2086
-                    with_privileged_term "$PKG_MANAGER" install -y $new_pkg
+                    if [[ "$PKG_MANAGER" == "brew" ]]; then
+                        # shellcheck disable=SC2086
+                        with_normal_term brew install $new_pkg
+                    else
+                        # shellcheck disable=SC2086
+                        with_privileged_term "$PKG_MANAGER" install -y $new_pkg
+                    fi
                     PKG_TOTAL_INSTALLED=0
                     PKG_LOADED=false
                     STATUS_MSG="'${new_pkg}' 설치 작업이 완료되었습니다."
@@ -262,7 +306,11 @@ handle_packages_key() {
             del_pkg=$(prompt_input "삭제(remove)할 패키지 이름 확인:" "$del_pkg")
             if [[ -n "$del_pkg" ]]; then
                 if prompt_confirm "정말로 '${del_pkg}' 패키지를 삭제하시겠습니까?"; then
-                    with_privileged_term "$PKG_MANAGER" remove -y "$del_pkg"
+                    if [[ "$PKG_MANAGER" == "brew" ]]; then
+                        with_normal_term brew uninstall "$del_pkg"
+                    else
+                        with_privileged_term "$PKG_MANAGER" remove -y "$del_pkg"
+                    fi
                     PKG_TOTAL_INSTALLED=0
                     PKG_LOADED=false
                     STATUS_MSG="'${del_pkg}' 삭제 작업이 완료되었습니다."
@@ -270,8 +318,13 @@ handle_packages_key() {
             fi
             ;;
         a)
-            if prompt_confirm "불필요한 의존성 패키지(autoremove) 및 캐시(autoclean)를 정리하시겠습니까?"; then
-                if [[ "$PKG_MANAGER" == "apt" ]]; then
+            if prompt_confirm "불필요한 의존성 패키지 및 캐시를 정리하시겠습니까?"; then
+                if [[ "$PKG_MANAGER" == "brew" ]]; then
+                    with_normal_term brew cleanup
+                    PKG_TOTAL_INSTALLED=0
+                    PKG_LOADED=false
+                    STATUS_MSG="Homebrew 캐시 정리를 완료했습니다."
+                elif [[ "$PKG_MANAGER" == "apt" ]]; then
                     if ensure_sudo; then
                         with_normal_term run_privileged_sh "apt autoremove -y && apt autoclean"
                         PKG_TOTAL_INSTALLED=0
@@ -286,7 +339,11 @@ handle_packages_key() {
             ;;
         ENTER)
             if [[ -n "$target" ]]; then
-                with_normal_term bash -c "echo '=== [${target} 패키지 상세 정보] ==='; apt show '$target' 2>/dev/null || dpkg -s '$target' 2>/dev/null"
+                if [[ "$PKG_MANAGER" == "brew" ]]; then
+                    with_normal_term brew info "$target"
+                else
+                    with_normal_term bash -c "echo '=== [${target} 패키지 상세 정보] ==='; apt show '$target' 2>/dev/null || dpkg -s '$target' 2>/dev/null"
+                fi
             fi
             ;;
     esac

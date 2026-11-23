@@ -59,7 +59,37 @@ get_cpu_package_temp() {
 }
 
 sample_cpu_and_net() {
-    # CPU delta from /proc/stat
+    local now_ts
+    now_ts=$(date +%s)
+
+    if is_macos; then
+        # macOS CPU usage via top
+        local cpu_u
+        cpu_u=$(top -l 1 -n 0 2>/dev/null | awk '/CPU usage:/ {gsub(/%/,""); printf "%d", $3 + $5}')
+        [[ "$cpu_u" =~ ^[0-9]+$ ]] && LAST_CPU_PCT=$cpu_u
+
+        # macOS Network RX/TX delta via netstat -ib
+        local rx_sum=0 tx_sum=0
+        while read -r r_b t_b; do
+            [[ "$r_b" =~ ^[0-9]+$ && "$t_b" =~ ^[0-9]+$ ]] || continue
+            rx_sum=$(( rx_sum + r_b ))
+            tx_sum=$(( tx_sum + t_b ))
+        done < <(netstat -ibn 2>/dev/null | awk '$1 ~ /^en[0-9]+$/ && $4 ~ /Link#/ {print $7, $10}')
+
+        if (( PREV_NET_TIME > 0 && now_ts > PREV_NET_TIME )); then
+            local dt=$(( now_ts - PREV_NET_TIME ))
+            LAST_RX_BPS=$(( (rx_sum - PREV_NET_RX) / dt ))
+            LAST_TX_BPS=$(( (tx_sum - PREV_NET_TX) / dt ))
+            (( LAST_RX_BPS < 0 )) && LAST_RX_BPS=0
+            (( LAST_TX_BPS < 0 )) && LAST_TX_BPS=0
+        fi
+        PREV_NET_RX=$rx_sum
+        PREV_NET_TX=$tx_sum
+        PREV_NET_TIME=$now_ts
+        return
+    fi
+
+    # Linux CPU delta from /proc/stat
     read -r _ u n s idle iow irq sirq steal _ < /proc/stat
     local total=$(( u + n + s + idle + iow + irq + sirq + steal ))
     local idle_all=$(( idle + iow ))
@@ -73,8 +103,6 @@ sample_cpu_and_net() {
     PREV_CPU_IDLE=$idle_all
 
     # Network delta from /proc/net/dev (excluding lo)
-    local now_ts
-    now_ts=$(date +%s)
     local rx_sum=0 tx_sum=0
     while IFS=: read -r iface data; do
         iface="${iface// /}"
@@ -123,7 +151,7 @@ sample_cpu_and_net() {
     if [[ -n "$rc6_file" ]]; then
         local rc6_now now_ms
         read -r rc6_now < "$rc6_file"
-        now_ms=$(date +%s%3N 2>/dev/null || echo $(( now_ts * 1000 )))
+        now_ms=$(get_now_ms)
         if (( PREV_IGPU_TIME_MS > 0 && now_ms > PREV_IGPU_TIME_MS && rc6_now >= PREV_IGPU_RC6_MS )); then
             local dt_ms=$(( now_ms - PREV_IGPU_TIME_MS ))
             local d_rc6=$(( rc6_now - PREV_IGPU_RC6_MS ))
@@ -143,6 +171,27 @@ GPU_LINES_USED=0
 render_gpu_section() {
     GPU_LINES_USED=0
     local cpu_pkg_temp="$1"
+
+    local gpu_lines_start=0
+    if is_macos; then
+        local sp_gpu
+        sp_gpu=$(system_profiler SPDisplaysDataType 2>/dev/null | awk -F': ' '
+            /Chipset Model:/ { if (m != "") printf "%s|%s|%s|%s\n", m, c, v, mt; m=$2; c="-"; v="Unified"; mt="-" }
+            /Total Number of Cores:/ { c=$2 }
+            /VRAM/ { v=$2 }
+            /Metal Support:/ { mt=$2 }
+            END { if (m != "") printf "%s|%s|%s|%s\n", m, c, v, mt }
+        ')
+        if [[ -n "$sp_gpu" ]]; then
+            draw_section_header "그래픽 카드 상태 (GPU Status - macOS)" "[v키: GPU 상세정보]"
+            ((GPU_LINES_USED++))
+            while IFS='|' read -r g_model g_cores g_vram g_metal; do
+                buf_line " ${C_BOLD}GPU 모델   :${C_RESET} ${C_CYAN}$(fit_str "$g_model" 34)${C_RESET} │ ${C_BOLD}코어:${C_RESET} ${g_cores} │ ${C_BOLD}메모리:${C_RESET} ${C_GREEN}${g_vram}${C_RESET} │ ${C_BOLD}Metal:${C_RESET} ${g_metal}"
+                ((GPU_LINES_USED++))
+            done <<< "$sp_gpu"
+        fi
+        return
+    fi
 
     # 1. Check NVIDIA GPU via nvidia-smi first
     if command -v nvidia-smi >/dev/null 2>&1; then
@@ -187,8 +236,10 @@ render_gpu_section() {
         model=$(lspci -s "$pci_short" 2>/dev/null | cut -d: -f3- | sed -E 's/^[ \t]+//; s/Corporation //; s/Integrated Graphics Controller/Integrated GPU/')
         [[ -z "$model" ]] && model="DRM Graphics Device (${pci_short})"
 
+        local driver_up
+        driver_up=$(to_upper "$driver")
         if [[ "$found_drm" == false ]]; then
-            draw_section_header "그래픽 카드 상태 (GPU Status - ${driver^^})" "[v키: GPU/센서 상세]"
+            draw_section_header "그래픽 카드 상태 (GPU Status - ${driver_up})" "[v키: GPU/센서 상세]"
             ((GPU_LINES_USED++))
             found_drm=true
         fi
@@ -257,33 +308,40 @@ render_overview_tab() {
     sample_cpu_and_net
 
     # 1. System Summary
-    local os_name="Linux"
-    [[ -f /etc/os-release ]] && os_name=$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print $2}' /etc/os-release)
-    local kernel
-    kernel=$(uname -sr)
-    local uptime_str
-    uptime_str=$(uptime -p 2>/dev/null | sed 's/^up //')
-    read -r l1 l5 l15 procs _ < /proc/loadavg
-    local cpu_cores
-    cpu_cores=$(nproc 2>/dev/null || echo 1)
-    local cpu_model
-    cpu_model=$(awk -F: '/model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' /proc/cpuinfo)
-    local cpu_temp
-    cpu_temp=$(get_cpu_package_temp)
-    local virt_badge="${C_GRAY}미지원${C_RESET}"
-    local cpu_flags_line
-    cpu_flags_line=$(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo 2>/dev/null)
-    if [[ " $cpu_flags_line " == *" vmx "* ]]; then
-        if [[ -e /dev/kvm ]]; then
-            virt_badge="${C_GREEN}VT-x(KVM)${C_RESET}"
-        else
-            virt_badge="${C_YELLOW}VT-x(No KVM)${C_RESET}"
-        fi
-    elif [[ " $cpu_flags_line " == *" svm "* ]]; then
-        if [[ -e /dev/kvm ]]; then
-            virt_badge="${C_GREEN}AMD-V(KVM)${C_RESET}"
-        else
-            virt_badge="${C_YELLOW}AMD-V(No KVM)${C_RESET}"
+    local os_name="Linux" kernel="" uptime_str="" l1="" l5="" l15="" cpu_cores=1 cpu_model="" cpu_temp="" virt_badge="${C_GRAY}미지원${C_RESET}"
+
+    if is_macos; then
+        os_name="$(sw_vers -productName 2>/dev/null || echo macOS) $(sw_vers -productVersion 2>/dev/null)"
+        kernel=$(uname -sr)
+        uptime_str=$(uptime 2>/dev/null | sed -E 's/.*up ([^,]+(, [^,]+)?),.*/\1/')
+        read -r _ l1 l5 l15 _ < <(sysctl -n vm.loadavg 2>/dev/null)
+        cpu_cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 1)
+        cpu_model=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || sysctl -n hw.model 2>/dev/null)
+        local hv_sup
+        hv_sup=$(sysctl -n kern.hv_support 2>/dev/null || echo 0)
+        [[ "$hv_sup" == "1" ]] && virt_badge="${C_GREEN}Hypervisor.fw${C_RESET}"
+    else
+        [[ -f /etc/os-release ]] && os_name=$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print $2}' /etc/os-release)
+        kernel=$(uname -sr)
+        uptime_str=$(uptime -p 2>/dev/null | sed 's/^up //')
+        read -r l1 l5 l15 procs _ < /proc/loadavg
+        cpu_cores=$(nproc 2>/dev/null || echo 1)
+        cpu_model=$(awk -F: '/model name/{gsub(/^[ \t]+/,"",$2); print $2; exit}' /proc/cpuinfo)
+        cpu_temp=$(get_cpu_package_temp)
+        local cpu_flags_line
+        cpu_flags_line=$(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo 2>/dev/null)
+        if [[ " $cpu_flags_line " == *" vmx "* ]]; then
+            if [[ -e /dev/kvm ]]; then
+                virt_badge="${C_GREEN}VT-x(KVM)${C_RESET}"
+            else
+                virt_badge="${C_YELLOW}VT-x(No KVM)${C_RESET}"
+            fi
+        elif [[ " $cpu_flags_line " == *" svm "* ]]; then
+            if [[ -e /dev/kvm ]]; then
+                virt_badge="${C_GREEN}AMD-V(KVM)${C_RESET}"
+            else
+                virt_badge="${C_YELLOW}AMD-V(No KVM)${C_RESET}"
+            fi
         fi
     fi
 
@@ -292,20 +350,44 @@ render_overview_tab() {
     buf_line " ${C_BOLD}CPU 모델 :${C_RESET} $(fit_str "${cpu_model:-Generic CPU} (${cpu_cores}C)" 34) ${C_BOLD}Load Avg :${C_RESET} ${C_YELLOW}${l1}${C_RESET}/${l5}/${l15} │ 온도: $(format_temp_badge "$cpu_temp")"
 
     # 2. CPU / Memory / Swap Gauges
-    local mem_total=1 mem_avail=0 swap_total=0 swap_free=0 mem_cached=0
-    while IFS=": " read -r k v _; do
-        case "$k" in
-            MemTotal) mem_total=$v ;;
-            MemAvailable) mem_avail=$v ;;
-            Cached) mem_cached=$v ;;
-            SwapTotal) swap_total=$v ;;
-            SwapFree) swap_free=$v ;;
-        esac
-    done < /proc/meminfo
+    local mem_total=1 mem_used=0 mem_cached=0 swap_total=0 swap_used=0
+    if is_macos; then
+        local mem_bytes
+        mem_bytes=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+        mem_total=$(( mem_bytes / 1024 ))
+        local psize
+        psize=$(pagesize 2>/dev/null || echo 4096)
+        eval "$(vm_stat 2>/dev/null | awk -v ps="$psize" '
+            /Pages active:/ { gsub(/\./,"",$3); act=$3 }
+            /Pages wired down:/ { gsub(/\./,"",$4); wired=$4 }
+            /Pages occupied by compressor:/ { gsub(/\./,"",$5); comp=$5 }
+            /File-backed pages:/ { gsub(/\./,"",$3); fcache=$3 }
+            END {
+                used_kb = int(((act + wired + comp) * ps) / 1024);
+                cache_kb = int((fcache * ps) / 1024);
+                printf "mem_used=%d mem_cached=%d", used_kb, cache_kb;
+            }
+        ')"
+        eval "$(sysctl -n vm.swapusage 2>/dev/null | awk '{
+            gsub(/M/,"");
+            printf "swap_total=%d swap_used=%d", int($3*1024), int($6*1024);
+        }')"
+    else
+        local mem_avail=0 swap_free=0
+        while IFS=": " read -r k v _; do
+            case "$k" in
+                MemTotal) mem_total=$v ;;
+                MemAvailable) mem_avail=$v ;;
+                Cached) mem_cached=$v ;;
+                SwapTotal) swap_total=$v ;;
+                SwapFree) swap_free=$v ;;
+            esac
+        done < /proc/meminfo
+        mem_used=$(( mem_total - mem_avail ))
+        swap_used=$(( swap_total - swap_free ))
+    fi
 
-    local mem_used=$(( mem_total - mem_avail ))
     local mem_pct=$(( (mem_used * 100) / (mem_total > 0 ? mem_total : 1) ))
-    local swap_used=$(( swap_total - swap_free ))
     local swap_pct=0
     (( swap_total > 0 )) && swap_pct=$(( (swap_used * 100) / swap_total ))
 
@@ -321,6 +403,8 @@ render_overview_tab() {
     draw_section_header "디스크 파티션 상태 (Disk Usage)"
     buf_line " ${C_GRAY}$(printf "%-22s %-8s %-8s %-8s %-24s %s" "마운트 경로" "크기" "사용됨" "여유" "사용률" "파일시스템")${C_RESET}"
     local disk_rows=0
+    local disk_cmd="df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null"
+    is_macos && disk_cmd="df -h -l 2>/dev/null | grep -vE 'devfs|map '"
     while read -r fs size used avail pct mount; do
         local p_num="${pct%%%}"
         [[ ! "$p_num" =~ ^[0-9]+$ ]] && continue
@@ -328,18 +412,29 @@ render_overview_tab() {
         bar=$(render_bar "$p_num" 14)
         buf_line " $(printf "%-22s %-8s %-8s %-8s " "$(fit_str "$mount" 22)" "$size" "$used" "$avail")${bar}  ${C_GRAY}$(fit_str "$fs" 20)${C_RESET}"
         ((disk_rows++))
-    done < <(df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $6}' | head -n 3)
+    done < <(eval "$disk_cmd" | awk 'NR>1 {print $1, $2, $3, $4, $5, $NF}' | head -n 3)
 
     # 5. Network Interfaces Summary
     draw_section_header "네트워크 인터페이스 (Network Interfaces)"
     local net_rows=0
-    while read -r iface state addr; do
-        [[ -z "$iface" ]] && continue
-        local st_badge="${C_GREEN}UP${C_RESET}"
-        [[ "$state" != "UP" && "$state" != "UNKNOWN" ]] && st_badge="${C_RED}${state}${C_RESET}"
-        buf_line " • ${C_BOLD}$(fit_str "$iface" 12)${C_RESET} 상태: ${st_badge}   IP 주소: ${C_CYAN}${addr:-할당되지 않음}${C_RESET}"
-        ((net_rows++))
-    done < <(ip -br -4 addr show scope global 2>/dev/null | head -n 2)
+    if is_macos; then
+        local iface ip_val
+        for iface in en0 en1 en2 bridge0; do
+            ip_val=$(ipconfig getifaddr "$iface" 2>/dev/null || true)
+            if [[ -n "$ip_val" ]]; then
+                buf_line " • ${C_BOLD}$(fit_str "$iface" 12)${C_RESET} 상태: ${C_GREEN}UP${C_RESET}   IP 주소: ${C_CYAN}${ip_val}${C_RESET}"
+                ((net_rows++))
+            fi
+        done
+    else
+        while read -r iface state addr; do
+            [[ -z "$iface" ]] && continue
+            local st_badge="${C_GREEN}UP${C_RESET}"
+            [[ "$state" != "UP" && "$state" != "UNKNOWN" ]] && st_badge="${C_RED}${state}${C_RESET}"
+            buf_line " • ${C_BOLD}$(fit_str "$iface" 12)${C_RESET} 상태: ${st_badge}   IP 주소: ${C_CYAN}${addr:-할당되지 않음}${C_RESET}"
+            ((net_rows++))
+        done < <(ip -br -4 addr show scope global 2>/dev/null | head -n 2)
+    fi
 
     # 6. Top Processes (dynamically fit remaining terminal height)
     local used_lines=$(( 3 + 3 + 4 + GPU_LINES_USED + 2 + disk_rows + 1 + net_rows + 4 ))
@@ -351,16 +446,30 @@ render_overview_tab() {
     buf_line " ${C_GRAY}$(printf "%-8s %-10s %-8s %-8s %-10s %s" "PID" "USER" "CPU%" "MEM%" "상태" "명령어(COMMAND)")${C_RESET}"
     local comm_w=$(( TERM_COLS - 50 ))
     (( comm_w < 15 )) && comm_w=15
+    local ps_cmd="ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null"
+    is_macos && ps_cmd="ps -Arcwwwxo pid,user,%cpu,%mem,state,comm 2>/dev/null | tail -n +2"
     while read -r pid user cpu mem stat comm; do
         [[ -z "$pid" ]] && continue
         buf_line " $(printf "%-8s %-10s ${C_YELLOW}%-8s${C_RESET} ${C_CYAN}%-8s${C_RESET} %-10s %s" "$pid" "$(fit_str "$user" 10)" "${cpu}%" "${mem}%" "$stat" "$(fit_str "$comm" "$comm_w")")"
-    done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort=-%cpu --no-headers 2>/dev/null | head -n "$proc_limit")
+    done < <(eval "$ps_cmd" | head -n "$proc_limit")
 
     draw_bottom_bar "${C_CYAN}[자동갱신 2초]${C_WHITE} ${C_CYAN}[c]${C_WHITE}CPU/가상화 ${C_CYAN}[v]${C_WHITE}GPU/온도 │ ${C_CYAN}[2]${C_WHITE}서비스 ${C_CYAN}[3]${C_WHITE}로그 ${C_CYAN}[4]${C_WHITE}방화벽 ${C_CYAN}[5]${C_WHITE}도커 ${C_CYAN}[6]${C_WHITE}패키지 ${C_CYAN}[7]${C_WHITE}보안"
     buf_flush
 }
 
 render_cpu_detail_report() {
+    if is_macos; then
+        echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+        echo -e "\033[1;36m 🖥  macOS CPU 아키텍처, 가상화(Hypervisor) 및 하드웨어 특성 리포트\033[0m"
+        echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+        echo -e "\n\033[1;33m[1. CPU 모델, 코어 및 캐시 정보 (sysctl)]\033[0m"
+        sysctl hw.model machdep.cpu.brand_string hw.ncpu hw.physicalcpu hw.logicalcpu hw.l1icachesize hw.l1dcachesize hw.l2cachesize hw.l3cachesize 2>/dev/null | sed 's/^/  /'
+        echo -e "\n\033[1;33m[2. 하드웨어 가상화 (Hypervisor.framework / VT-x)]\033[0m"
+        echo "  kern.hv_support : $(sysctl -n kern.hv_support 2>/dev/null || echo 0) (1=가상화 지원)"
+        sysctl -a 2>/dev/null | grep -E '^(machdep\.cpu\.features|machdep\.cpu\.leaf7_features|hw\.optional\.arm)' | sed 's/^/  /'
+        return
+    fi
+
     local flags_str
     flags_str=" $(awk -F: '/^flags/{print $2; exit}' /proc/cpuinfo 2>/dev/null) "
     has_flag() { [[ "$flags_str" == *" $1 "* ]]; }
@@ -459,7 +568,10 @@ handle_overview_key() {
             with_normal_term render_cpu_detail_report
             ;;
         v|V)
-            with_normal_term bash -c "
+            if is_macos; then
+                with_normal_term system_profiler SPDisplaysDataType
+            else
+                with_normal_term bash -c "
                 echo '=== [1. PCI 그래픽 장치 상세 정보 (lspci)] ==='
                 lspci | grep -iE 'vga|3d|display'
                 echo ''
@@ -486,6 +598,7 @@ handle_overview_key() {
                     done
                 done
             "
+            fi
             ;;
     esac
 }

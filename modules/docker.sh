@@ -34,14 +34,17 @@ load_docker_containers() {
         return
     fi
 
-    if ! systemctl is-active --quiet docker 2>/dev/null && ! pgrep -x dockerd >/dev/null 2>&1; then
+    if ! is_macos && ! systemctl is-active --quiet docker 2>/dev/null && ! pgrep -x dockerd >/dev/null 2>&1; then
         DOCKER_STATUS_STATE="daemon_stopped"
         return
     fi
 
     local docker_cmd="docker"
     if ! docker ps >/dev/null 2>&1; then
-        if has_sudo_access; then
+        if is_macos; then
+            DOCKER_STATUS_STATE="daemon_stopped"
+            return
+        elif has_sudo_access; then
             docker_cmd="run_privileged docker"
         else
             DOCKER_STATUS_STATE="need_sudo"
@@ -146,7 +149,12 @@ handle_docker_key() {
             STATUS_MSG="도커 컨테이너 목록을 새로고침했습니다."
             ;;
         D)
-            if prompt_confirm "docker.service 데몬을 시작(start)하시겠습니까?"; then
+            if is_macos; then
+                if prompt_confirm "Docker Desktop 앱을 실행하시겠습니까?"; then
+                    open -a Docker 2>/dev/null || colima start 2>/dev/null || true
+                    STATUS_MSG="Docker 실행을 요청했습니다. 잠시 후 [R] 키로 새로고침하세요."
+                fi
+            elif prompt_confirm "docker.service 데몬을 시작(start)하시겠습니까?"; then
                 with_privileged_term systemctl start docker && STATUS_MSG="Docker 데몬 시작 명령을 수행했습니다."
                 DOCKER_LOADED=false
             fi

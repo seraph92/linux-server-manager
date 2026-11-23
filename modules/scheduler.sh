@@ -81,21 +81,37 @@ load_scheduler_data() {
             done < "$cf"
         done
     else
-        # Systemd timers
-        while IFS='|' read -r unit activates next_run passed; do
-            [[ -z "$unit" ]] && continue
-            SCHED_KEYS+=("${unit}|${activates}")
-            SCHED_ITEMS+=("${unit}|${activates}|${next_run}|${passed}")
-        done < <(LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {
-            unit=$(NF-1);
-            act=$NF;
-            next_t=($1 == "-" ? "비활성(-)" : $2 " " $3);
-            passed="-";
-            for (i=1; i<=NF-2; i++) {
-                if ($i == "ago") { passed=$(i-2) " " $(i-1) " ago"; break; }
-            }
-            printf "%s|%s|%s|%s\n", unit, act, next_t, passed
-        }')
+        if is_macos; then
+            # macOS LaunchAgents / LaunchDaemons plist files
+            local plist
+            for plist in "$HOME/Library/LaunchAgents"/*.plist /Library/LaunchAgents/*.plist /Library/LaunchDaemons/*.plist; do
+                [[ -f "$plist" ]] || continue
+                local label
+                label=$(basename "$plist" .plist)
+                local status_val="비활성"
+                if launchctl list "$label" >/dev/null 2>&1; then
+                    status_val="실행/로드됨"
+                fi
+                SCHED_KEYS+=("${label}|${plist}")
+                SCHED_ITEMS+=("${label}|${plist}|${status_val}|launchd")
+            done
+        else
+            # Systemd timers
+            while IFS='|' read -r unit activates next_run passed; do
+                [[ -z "$unit" ]] && continue
+                SCHED_KEYS+=("${unit}|${activates}")
+                SCHED_ITEMS+=("${unit}|${activates}|${next_run}|${passed}")
+            done < <(LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {
+                unit=$(NF-1);
+                act=$NF;
+                next_t=($1 == "-" ? "비활성(-)" : $2 " " $3);
+                passed="-";
+                for (i=1; i<=NF-2; i++) {
+                    if ($i == "ago") { passed=$(i-2) " " $(i-1) " ago"; break; }
+                }
+                printf "%s|%s|%s|%s\n", unit, act, next_t, passed
+            }')
+        fi
     fi
 
     SCHED_LOADED=true

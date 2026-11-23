@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
-# modules/logs.sh - Tab 3: Real-Time Log Viewer & Search (journalctl & /var/log)
+# modules/logs.sh - Tab 3: Real-Time Log Viewer & Search (Linux journalctl / macOS log)
 
 LOG_SOURCE_IDX=0
-LOG_SOURCES=("journal:all" "journal:err" "journal:kernel" "journal:unit" "file:/var/log/syslog" "file:/var/log/auth.log")
-LOG_SOURCE_NAMES=("시스템 전체(journalctl)" "에러/치명적 로그(-p err)" "커널 로그(dmesg/-k)" "특정 유닛 로그(-u)" "/var/log/syslog" "/var/log/auth.log")
-LOG_UNIT_NAME="ssh.service"
+if is_macos; then
+    LOG_SOURCES=("mac:all" "mac:err" "mac:kernel" "mac:proc" "file:/var/log/system.log" "file:/var/log/install.log")
+    LOG_SOURCE_NAMES=("통합 로그(log show 5m)" "에러 로그(Error/Fault)" "커널 로그(kernel)" "특정 프로세스 로그" "/var/log/system.log" "/var/log/install.log")
+    LOG_UNIT_NAME="sshd"
+else
+    LOG_SOURCES=("journal:all" "journal:err" "journal:kernel" "journal:unit" "file:/var/log/syslog" "file:/var/log/auth.log")
+    LOG_SOURCE_NAMES=("시스템 전체(journalctl)" "에러/치명적 로그(-p err)" "커널 로그(dmesg/-k)" "특정 유닛 로그(-u)" "/var/log/syslog" "/var/log/auth.log")
+    LOG_UNIT_NAME="ssh.service"
+fi
 LOG_GREP=""
 LOG_SCROLL=0
 
@@ -15,7 +21,7 @@ render_logs_tab() {
     (( view_lines < 6 )) && view_lines=6
 
     local unit_info=""
-    [[ "$src" == "journal:unit" ]] && unit_info=" (${C_CYAN}${LOG_UNIT_NAME}${C_RESET})"
+    [[ "$src" == "journal:unit" || "$src" == "mac:proc" ]] && unit_info=" (${C_CYAN}${LOG_UNIT_NAME}${C_RESET})"
     local grep_info="${C_GRAY}없음 (/ 키로 검색)${C_RESET}"
     [[ -n "$LOG_GREP" ]] && grep_info="${C_YELLOW}'${LOG_GREP}'${C_RESET}"
 
@@ -26,6 +32,18 @@ render_logs_tab() {
     local fetch_count=$(( view_lines + LOG_SCROLL + 40 ))
     local raw_cmd=""
     case "$src" in
+        mac:all)
+            raw_cmd="log show --last 5m --style compact 2>/dev/null | tail -n ${fetch_count}"
+            ;;
+        mac:err)
+            raw_cmd="log show --last 30m --predicate 'messageType == error OR messageType == fault' --style compact 2>/dev/null | tail -n ${fetch_count}"
+            ;;
+        mac:kernel)
+            raw_cmd="log show --last 15m --predicate 'process == \"kernel\"' --style compact 2>/dev/null | tail -n ${fetch_count}"
+            ;;
+        mac:proc)
+            raw_cmd="log show --last 30m --predicate 'process == \"${LOG_UNIT_NAME}\"' --style compact 2>/dev/null | tail -n ${fetch_count}"
+            ;;
         journal:all)
             raw_cmd="journalctl -n ${fetch_count} --no-pager -o short-iso 2>/dev/null"
             ;;
@@ -51,10 +69,15 @@ render_logs_tab() {
     esac
 
     local -a lines=()
+    local l_tmp=""
     if [[ -n "$LOG_GREP" ]]; then
-        mapfile -t lines < <(eval "$raw_cmd" | grep -i -- "$LOG_GREP" | tail -n $(( view_lines + LOG_SCROLL )) | head -n "$view_lines")
+        while IFS= read -r l_tmp; do
+            lines+=("$l_tmp")
+        done < <(eval "$raw_cmd" | grep -i -- "$LOG_GREP" | tail -n $(( view_lines + LOG_SCROLL )) | head -n "$view_lines")
     else
-        mapfile -t lines < <(eval "$raw_cmd" | tail -n $(( view_lines + LOG_SCROLL )) | head -n "$view_lines")
+        while IFS= read -r l_tmp; do
+            lines+=("$l_tmp")
+        done < <(eval "$raw_cmd" | tail -n $(( view_lines + LOG_SCROLL )) | head -n "$view_lines")
     fi
 
     if (( ${#lines[@]} == 0 )); then
@@ -64,7 +87,8 @@ render_logs_tab() {
         for line in "${lines[@]}"; do
             local trimmed
             trimmed=$(fit_str "$line" $(( TERM_COLS - 2 )))
-            local lower="${trimmed,,}"
+            local lower
+            lower=$(to_lower "$trimmed")
             if [[ "$lower" == *"error"* || "$lower" == *"fail"* || "$lower" == *"crit"* || "$lower" == *"denied"* ]]; then
                 buf_line " ${C_RED}${trimmed}${C_RESET}"
             elif [[ "$lower" == *"warn"* ]]; then
@@ -118,16 +142,28 @@ handle_logs_key() {
             ;;
         u)
             local new_unit
-            new_unit=$(prompt_input "조회할 systemd 유닛 이름 입력 (예: ssh.service, docker.service):" "$LOG_UNIT_NAME")
+            new_unit=$(prompt_input "조회할 서비스/프로세스 이름 입력 (예: ssh.service / sshd):" "$LOG_UNIT_NAME")
             if [[ -n "$new_unit" ]]; then
                 LOG_UNIT_NAME="$new_unit"
                 LOG_SOURCE_IDX=3
                 LOG_SCROLL=0
-                STATUS_MSG="유닛 '${LOG_UNIT_NAME}' 로그를 조회합니다."
+                STATUS_MSG="'${LOG_UNIT_NAME}' 로그를 조회합니다."
             fi
             ;;
         f)
             case "$src" in
+                mac:all)
+                    with_normal_term bash -c "echo '=== macOS 실시간 통합 로그 스트리밍 (종료: Ctrl+C) ==='; log stream --style compact"
+                    ;;
+                mac:err)
+                    with_normal_term bash -c "echo '=== macOS 실시간 에러 로그 스트리밍 (종료: Ctrl+C) ==='; log stream --level error --style compact"
+                    ;;
+                mac:kernel)
+                    with_normal_term bash -c "echo '=== macOS 실시간 커널 로그 스트리밍 (종료: Ctrl+C) ==='; log stream --predicate 'process == \"kernel\"' --style compact"
+                    ;;
+                mac:proc)
+                    with_normal_term bash -c "echo '=== macOS ${LOG_UNIT_NAME} 실시간 로그 (종료: Ctrl+C) ==='; log stream --predicate 'process == \"${LOG_UNIT_NAME}\"' --style compact"
+                    ;;
                 journal:all)
                     with_normal_term bash -c "echo '=== 실시간 로그 스트리밍 (종료: Ctrl+C) ==='; journalctl -f"
                     ;;

@@ -1,6 +1,9 @@
-# 🐧 LSM (Linux Server Manager)
+# 🐧 LSM / 🍎 MSM (Linux & macOS Server Manager)
 
-별도의 런타임(Python, Go, Node.js 등)이나 외부 빌드 과정 없이 **순수 Bash와 리눅스 기본 내장 유틸리티(`tput`, `awk`, `ss`, `systemctl`, `journalctl`, `apt`, `whiptail` 등)**만으로 동작하는 풀스크린 대화형 리눅스 서버 관리 TUI 대시보드 및 CLI 툴킷입니다.
+별도의 런타임(Python, Go, Node.js 등)이나 외부 빌드 과정 없이 **순수 Bash (macOS 기본 Bash 3.2 완벽 호환)와 OS 기본 내장 유틸리티**만으로 동작하는 풀스크린 대화형 서버 관리 TUI 대시보드 및 CLI 툴킷입니다.
+
+- **Linux 지원**: Ubuntu, Debian, RHEL/CentOS/Rocky, Arch 등 (`systemctl`, `journalctl`, `ss`, `ufw`, `apt`/`dnf`, `lsblk`, `lsusb`)
+- **macOS 지원**: Apple Silicon (M1~M4) & Intel Mac 완벽 호환 (`sysctl`, `vm_stat`, `system_profiler`, `launchctl`, `log show/stream`, `lsof`, `pfctl`/`socketfilterfw`, `brew`, `csrutil`/`fdesetup`/`spctl`, `diskutil`)
 
 ---
 

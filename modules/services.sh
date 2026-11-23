@@ -13,23 +13,44 @@ load_services_data() {
     SVC_KEYS=()
 
     if [[ "$SVC_SUBMODE" == "services" ]]; then
-        while read -r unit load active sub desc; do
-            [[ -z "$unit" ]] && continue
-            if [[ -n "$SVC_FILTER" ]] && [[ "${unit,,} ${desc,,}" != *"${SVC_FILTER,,}"* ]]; then
-                continue
-            fi
-            SVC_KEYS+=("$unit")
-            SVC_ITEMS+=("${unit}|${load}|${active}|${sub}|${desc}")
-        done < <(systemctl list-units --type=service --all --no-legend --no-pager 2>/dev/null | sed 's/^[●* ]*//' | head -n 120)
+        if is_macos; then
+            while read -r pid exit_code label; do
+                [[ -z "$label" || "$label" == "Label" ]] && continue
+                if [[ -n "$SVC_FILTER" ]] && ! contains_ci "$label" "$SVC_FILTER"; then
+                    continue
+                fi
+                local active="loaded" sub="idle"
+                [[ "$pid" != "-" ]] && active="active" && sub="running($pid)"
+                SVC_KEYS+=("$label")
+                SVC_ITEMS+=("${label}|launchd|${active}|${sub}|Exit:${exit_code}")
+            done < <(launchctl list 2>/dev/null | head -n 120)
+        else
+            while read -r unit load active sub desc; do
+                [[ -z "$unit" ]] && continue
+                if [[ -n "$SVC_FILTER" ]] && ! contains_ci "${unit} ${desc}" "$SVC_FILTER"; then
+                    continue
+                fi
+                SVC_KEYS+=("$unit")
+                SVC_ITEMS+=("${unit}|${load}|${active}|${sub}|${desc}")
+            done < <(systemctl list-units --type=service --all --no-legend --no-pager 2>/dev/null | sed 's/^[●* ]*//' | head -n 120)
+        fi
     else
+        local ps_proc_cmd="ps -eo pid,user,%cpu,%mem,stat,args --sort=\"$PROC_SORT\" --no-headers 2>/dev/null"
+        if is_macos; then
+            if [[ "$PROC_SORT" == "-%mem" ]]; then
+                ps_proc_cmd="ps -Amcwwwxo pid,user,%cpu,%mem,state,comm 2>/dev/null | tail -n +2"
+            else
+                ps_proc_cmd="ps -Arcwwwxo pid,user,%cpu,%mem,state,comm 2>/dev/null | tail -n +2"
+            fi
+        fi
         while read -r pid user cpu mem stat comm; do
             [[ -z "$pid" ]] && continue
-            if [[ -n "$SVC_FILTER" ]] && [[ "${pid} ${user,,} ${comm,,}" != *"${SVC_FILTER,,}"* ]]; then
+            if [[ -n "$SVC_FILTER" ]] && ! contains_ci "${pid} ${user} ${comm}" "$SVC_FILTER"; then
                 continue
             fi
             SVC_KEYS+=("$pid")
             SVC_ITEMS+=("${pid}|${user}|${cpu}|${mem}|${stat}|${comm}")
-        done < <(ps -eo pid,user,%cpu,%mem,stat,args --sort="$PROC_SORT" --no-headers 2>/dev/null | head -n 120)
+        done < <(eval "$ps_proc_cmd" | head -n 120)
     fi
 
     local count=${#SVC_ITEMS[@]}
@@ -151,26 +172,38 @@ handle_services_key() {
         s)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 시작(start)하시겠습니까?"; then
-                    with_privileged_term systemctl start "$target" && STATUS_MSG="'${target}' 시작 명령을 실행했습니다."
+                    if is_macos; then
+                        with_normal_term launchctl start "$target" && STATUS_MSG="'${target}' 시작 명령을 실행했습니다."
+                    else
+                        with_privileged_term systemctl start "$target" && STATUS_MSG="'${target}' 시작 명령을 실행했습니다."
+                    fi
                 fi
             fi
             ;;
         x)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 중지(stop)하시겠습니까?"; then
-                    with_privileged_term systemctl stop "$target" && STATUS_MSG="'${target}' 중지 명령을 실행했습니다."
+                    if is_macos; then
+                        with_normal_term launchctl stop "$target" && STATUS_MSG="'${target}' 중지 명령을 실행했습니다."
+                    else
+                        with_privileged_term systemctl stop "$target" && STATUS_MSG="'${target}' 중지 명령을 실행했습니다."
+                    fi
                 fi
             fi
             ;;
         r)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
                 if prompt_confirm "'${target}' 서비스를 재시작(restart)하시겠습니까?"; then
-                    with_privileged_term systemctl restart "$target" && STATUS_MSG="'${target}' 재시작 명령을 실행했습니다."
+                    if is_macos; then
+                        with_normal_term bash -c "launchctl stop '$target'; launchctl start '$target'" && STATUS_MSG="'${target}' 재시작 명령을 실행했습니다."
+                    else
+                        with_privileged_term systemctl restart "$target" && STATUS_MSG="'${target}' 재시작 명령을 실행했습니다."
+                    fi
                 fi
             fi
             ;;
         e)
-            if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then
+            if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]] && ! is_macos; then
                 local is_en
                 is_en=$(systemctl is-enabled "$target" 2>/dev/null || echo "disabled")
                 if [[ "$is_en" == "enabled" ]]; then
@@ -209,7 +242,11 @@ handle_services_key() {
         ENTER|i)
             if [[ -n "$target" ]]; then
                 if [[ "$SVC_SUBMODE" == "services" ]]; then
-                    with_normal_term systemctl status "$target" --no-pager -l
+                    if is_macos; then
+                        with_normal_term bash -c "launchctl list '$target' 2>/dev/null || launchctl print system/'$target' 2>/dev/null"
+                    else
+                        with_normal_term systemctl status "$target" --no-pager -l
+                    fi
                 else
                     with_normal_term bash -c "echo '=== 프로세스 상세 정보 (PID: $target) ==='; ps -fp $target; echo ''; lsof -p $target 2>/dev/null | head -n 20"
                 fi

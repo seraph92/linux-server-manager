@@ -24,7 +24,67 @@ load_hardware_data() {
     HW_DISK_SUMMARY=()
     HW_USB_SUMMARY=()
 
-    # 1. Discover Physical Disks & Removable Block Devices (excluding loop/ram)
+    if is_macos; then
+        # 1. macOS Physical Disks via diskutil
+        local dname
+        while read -r dname; do
+            [[ -z "$dname" ]] && continue
+            local dinfo model sz proto solid internal smart_st mounts
+            dinfo=$(diskutil info "$dname" 2>/dev/null || true)
+            model=$(awk -F': *' '/Device \/ Media Name:/{print $2; exit}' <<< "$dinfo")
+            [[ -z "$model" ]] && model="Apple Disk"
+            sz=$(awk -F': *' '/Disk Size:/{print $2; exit}' <<< "$dinfo" | awk '{print $1$2}')
+            proto=$(awk -F': *' '/Protocol:/{print $2; exit}' <<< "$dinfo")
+            solid=$(awk -F': *' '/Solid State:/{print $2; exit}' <<< "$dinfo")
+            internal=$(awk -F': *' '/Internal:/{print $2; exit}' <<< "$dinfo")
+            smart_st=$(awk -F': *' '/SMART Status:/{print $2; exit}' <<< "$dinfo")
+
+            local mtag="DISK"
+            if [[ "$internal" == "No" || "$proto" == "USB" ]]; then
+                mtag="외장(${proto:-USB})"
+            elif [[ "$solid" == "Yes" ]]; then
+                mtag="SSD(${proto:-NVMe})"
+            else
+                mtag="HDD(${proto:-SATA})"
+            fi
+            mounts=$(df -h 2>/dev/null | awk -v d="/dev/${dname}" '$1 ~ d {printf "%s ", $NF}')
+            [[ -z "$mounts" ]] && mounts="APFS/컨테이너"
+
+            local item_line="DISK|${dname}|${mtag}|${sz:--}|${model}|SMART:${smart_st:--}|-|${proto:--}|${mounts}"
+            HW_DISK_SUMMARY+=("$item_line")
+            if [[ "$HW_MODE" == "all" || "$HW_MODE" == "disks" ]]; then
+                HW_KEYS+=("disk|/dev/${dname}")
+                HW_ITEMS+=("$item_line")
+            fi
+        done < <(diskutil list physical 2>/dev/null | awk '/^\/dev\/disk[0-9]+/ {gsub(/\/dev\//,"",$1); print $1}')
+
+        # 2. macOS USB & External Devices via system_profiler
+        while IFS='|' read -r uname uprod uvid uspd upwr; do
+            [[ -z "$uname" ]] && continue
+            local u_line="USB|USB-Port|외부/USB장치|${uspd:--}|${uname}|ID ${uvid:-0000}:${uprod:-0000}|${upwr:--}"
+            HW_USB_SUMMARY+=("$u_line")
+            if [[ "$HW_MODE" == "all" || "$HW_MODE" == "usb" ]]; then
+                HW_KEYS+=("usb|${uname}|${uvid}:${uprod}")
+                HW_ITEMS+=("$u_line")
+            fi
+        done < <(system_profiler SPUSBDataType 2>/dev/null | awk -F': ' '
+            /^        [^ ]/ { if (n != "") printf "%s|%s|%s|%s|%s\n", n, pid, vid, spd, pwr; n=$1; gsub(/:/,"",n); pid=""; vid=""; spd=""; pwr="" }
+            /Product ID:/ { pid=$2 }
+            /Vendor ID:/ { vid=$2 }
+            /Speed:/ { spd=$2 }
+            /Current Available/ { pwr=$2 }
+            END { if (n != "") printf "%s|%s|%s|%s|%s\n", n, pid, vid, spd, pwr }
+        ')
+
+        HW_LOADED=true
+        local total=${#HW_ITEMS[@]}
+        (( total == 0 )) && HW_CURSOR=0
+        (( total > 0 && HW_CURSOR >= total )) && HW_CURSOR=$(( total - 1 ))
+        (( HW_CURSOR < 0 )) && HW_CURSOR=0
+        return
+    fi
+
+    # 1. Linux Discover Physical Disks & Removable Block Devices (excluding loop/ram)
     local dev_name dev_type
     while read -r dev_name dev_type; do
         [[ -z "$dev_name" ]] && continue
@@ -85,7 +145,9 @@ load_hardware_data() {
                 print (m == "" ? "미마운트" : m);
             }')
 
-        local item_line="DISK|${dev_name}|${media_tag}|${size}|${model}|${serial}|${fw_rev}|${tran^^}(${sched})|${mounts}"
+        local tran_up
+        tran_up=$(to_upper "$tran")
+        local item_line="DISK|${dev_name}|${media_tag}|${size}|${model}|${serial}|${fw_rev}|${tran_up}(${sched})|${mounts}"
         HW_DISK_SUMMARY+=("$item_line")
         if [[ "$HW_MODE" == "all" || "$HW_MODE" == "disks" ]]; then
             HW_KEYS+=("disk|${dev_path}")
@@ -135,8 +197,10 @@ load_hardware_data() {
             done
 
             local dev_class="외부장치"
-            [[ "${desc,,}" == *"root hub"* ]] && dev_class="루트허브"
-            [[ "${desc,,}" == *"hub"* && "${desc,,}" != *"root hub"* ]] && dev_class="내장허브"
+            local desc_l
+            desc_l=$(to_lower "$desc")
+            [[ "$desc_l" == *"root hub"* ]] && dev_class="루트허브"
+            [[ "$desc_l" == *"hub"* && "$desc_l" != *"root hub"* ]] && dev_class="내장허브"
 
             local u_line="USB|Bus${bus_num}:Dev${dev_num}|${usb_ver}(${dev_class})|${speed_str}|${desc}|ID ${vid_pid}|${pwr_str}"
             HW_USB_SUMMARY+=("$u_line")
@@ -265,6 +329,14 @@ handle_hardware_key() {
             [[ -z "$target_key" ]] && return
             local k_type="${target_key%%|*}"
             local k_val="${target_key#*|}"
+            if is_macos; then
+                if [[ "$k_type" == "disk" ]]; then
+                    with_normal_term bash -c "echo '=== [macOS 디스크 상세 정보 ($k_val)] ==='; diskutil info '$k_val'; echo ''; diskutil list '$k_val'"
+                else
+                    with_normal_term system_profiler SPUSBDataType
+                fi
+                return
+            fi
             if [[ "$k_type" == "disk" ]]; then
                 if ensure_sudo; then
                     with_normal_term run_privileged_sh "
@@ -312,16 +384,24 @@ handle_hardware_key() {
             fi
             ;;
         l)
-            with_normal_term bash -c "
-                echo '=== [최근 USB 및 외장 스토리지 연결/해제 커널 이벤트 로그] ==='
-                journalctl -k --no-pager -n 150 2>/dev/null | grep -iE 'usb [0-9]|new .* usb device|usb disconnect|sd [0-9]|Attached SCSI|sd[a-z]:' | tail -n 35
-            "
+            if is_macos; then
+                with_normal_term bash -c "echo '=== [macOS 최근 USB/디스크 커널 이벤트 로그] ==='; log show --last 30m --predicate 'eventMessage CONTAINS \"USB\" OR eventMessage CONTAINS \"disk\"' --style compact 2>/dev/null | tail -n 35"
+            else
+                with_normal_term bash -c "
+                    echo '=== [최근 USB 및 외장 스토리지 연결/해제 커널 이벤트 로그] ==='
+                    journalctl -k --no-pager -n 150 2>/dev/null | grep -iE 'usb [0-9]|new .* usb device|usb disconnect|sd [0-9]|Attached SCSI|sd[a-z]:' | tail -n 35
+                "
+            fi
             ;;
         p)
-            with_normal_term bash -c "
-                echo '=== [시스템 전체 하드웨어 요약 트리 (lshw -short)] ==='
-                lshw -short 2>/dev/null | head -n 45 || lspci
-            "
+            if is_macos; then
+                with_normal_term system_profiler SPHardwareDataType SPStorageDataType
+            else
+                with_normal_term bash -c "
+                    echo '=== [시스템 전체 하드웨어 요약 트리 (lshw -short)] ==='
+                    lshw -short 2>/dev/null | head -n 45 || lspci
+                "
+            fi
             ;;
         c|C)
             with_normal_term render_cpu_detail_report

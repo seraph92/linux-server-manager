@@ -1,28 +1,68 @@
 #!/usr/bin/env bash
-# lib/utils.sh - Common utility & sudo authentication functions for LSM
+# lib/utils.sh - Common utility, cross-platform (Linux/macOS), & sudo auth functions
+
+# Detect OS ("Linux" or "Darwin")
+LSM_OS="$(uname -s 2>/dev/null || echo "Linux")"
+is_macos() { [[ "$LSM_OS" == "Darwin" ]]; }
 
 # In-memory sudo password cache for the current TUI session (never written to disk)
 LSM_SUDO_PASS=""
 
-# Strip ANSI escape codes for length calculation
+# Bash 3.2-safe case conversion & case-insensitive substring check
+to_lower() {
+    printf "%s" "$1" | tr '[:upper:]' '[:lower:]'
+}
+
+to_upper() {
+    printf "%s" "$1" | tr '[:lower:]' '[:upper:]'
+}
+
+contains_ci() {
+    local haystack needle
+    haystack=$(to_lower "$1")
+    needle=$(to_lower "$2")
+    [[ "$haystack" == *"$needle"* ]]
+}
+
+# Cross-platform stat helpers (GNU stat vs macOS BSD stat)
+get_file_perms() {
+    if is_macos; then
+        stat -f "%Lp" "$1" 2>/dev/null
+    else
+        stat -c "%a" "$1" 2>/dev/null
+    fi
+}
+
+get_file_mtime_iso() {
+    if is_macos; then
+        stat -f "%Sm" -t "%Y-%m-%d %H:%M:%S" "$1" 2>/dev/null
+    else
+        stat -c "%y" "$1" 2>/dev/null | cut -d'.' -f1
+    fi
+}
+
+get_file_size_bytes() {
+    if is_macos; then
+        stat -f "%z" "$1" 2>/dev/null
+    else
+        stat -c "%s" "$1" 2>/dev/null
+    fi
+}
+
+get_now_ms() {
+    if is_macos; then
+        python3 -c 'import time; print(int(time.time()*1000))' 2>/dev/null || echo $(( $(date +%s) * 1000 ))
+    else
+        date +%s%3N 2>/dev/null || echo $(( $(date +%s) * 1000 ))
+    fi
+}
+
+# Strip ANSI escape codes for length calculation (sed -E works on both Linux & macOS)
 strip_ansi() {
-    sed -r 's/\x1B\[[0-9;]*[a-zA-Z]//g'
+    sed -E 's/\x1B\[[0-9;]*[a-zA-Z]//g'
 }
 
-# Calculate visual display column width (ASCII=1, CJK/Korean=2)
-str_display_width() {
-    local clean="$1"
-    local char_len=${#clean}
-    local byte_len
-    LC_ALL=C byte_len=${#clean}
-    # In UTF-8, most 3-byte sequences (Korean/CJK/fullwidth symbols) occupy 2 columns;
-    # approximate extra width from non-ASCII characters accurately via wc -L if available
-    local w
-    w=$(printf "%s" "$clean" | wc -L 2>/dev/null || echo "$char_len")
-    echo "${w:-$char_len}"
-}
-
-# Truncate or pad string to exact visual column width
+# Truncate or pad string to exact visual column width (Bash 3.2 + UTF-8 Korean safe)
 fit_str() {
     local str="$1"
     local width="${2:-10}"
@@ -32,8 +72,11 @@ fit_str() {
     clean=$(printf "%s" "$str" | strip_ansi | tr -d '\r\n')
     local char_len=${#clean}
 
-    # Fast path for pure ASCII strings
-    if [[ "$clean" != *[![:ascii:]]* ]]; then
+    # Check if pure ASCII (LC_ALL=C byte length == char length)
+    local byte_len
+    byte_len=$(LC_ALL=C printf "%s" "$clean" | wc -c | tr -d ' ')
+
+    if (( byte_len == char_len )); then
         if (( char_len > width )); then
             if (( width > 2 )); then
                 printf "%s.." "${clean:0:$((width-2))}"
@@ -47,10 +90,11 @@ fit_str() {
     fi
 
     # Multi-byte (Korean/UTF-8) aware truncation and padding
-    local vis_w=0 i ch ch_w
+    local vis_w=0 i ch ch_bytes
     for (( i=0; i<char_len; i++ )); do
         ch="${clean:$i:1}"
-        if [[ "$ch" == [![:ascii:]] ]]; then
+        ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
+        if (( ch_bytes > 1 )); then
             (( vis_w += 2 ))
         else
             (( vis_w += 1 ))
@@ -59,10 +103,11 @@ fit_str() {
 
     if (( vis_w > width )); then
         local target=$(( width > 2 ? width - 2 : width ))
-        local out="" cur_w=0
+        local out="" cur_w=0 ch_w
         for (( i=0; i<char_len; i++ )); do
             ch="${clean:$i:1}"
-            if [[ "$ch" == [![:ascii:]] ]]; then
+            ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
+            if (( ch_bytes > 1 )); then
                 ch_w=2
             else
                 ch_w=1
@@ -169,7 +214,7 @@ wait_for_key() {
     IFS= read -rsn1 _ </dev/tty
 }
 
-# Temporarily restore terminal for interactive subshells (apt upgrade, journalctl -f, docker exec, etc.)
+# Temporarily restore terminal for interactive subshells
 with_normal_term() {
     disable_mouse 2>/dev/null || true
     printf "\033[?7h" >/dev/tty 2>/dev/null || true
@@ -195,7 +240,7 @@ with_privileged_term() {
     with_normal_term run_privileged "$@"
 }
 
-# Format bytes into human readable string (KB input from /proc)
+# Format bytes into human readable string (KB input)
 format_kb() {
     local kb=${1:-0}
     awk -v kb="$kb" 'BEGIN {

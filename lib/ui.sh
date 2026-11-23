@@ -146,7 +146,9 @@ draw_top_bar() {
         user_badge="${C_YELLOW}🔒 ${USER:-user} (A키: sudo 인증)${C_RESET}"
     fi
 
-    buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} 🐧 LSM (Linux Server Manager) ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ 권한: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
+    local app_title="🐧 LSM (Linux Server Manager)"
+    is_macos && app_title="🍎 MSM (macOS Server Manager)"
+    buf_line "${BG_HEADER}${C_BOLD}${C_CYAN} ${app_title} ${C_WHITE}│ Host: ${C_YELLOW}${host_name}${C_WHITE} │ 권한: ${user_badge}${BG_HEADER}${C_WHITE} │ ${C_GRAY}${now_str}${C_RESET}"
 
     local tabs=(
         "1:요약"
@@ -170,10 +172,11 @@ draw_top_bar() {
 
     for t in "${tabs[@]}"; do
         local tab_num=$(( idx == 10 ? 0 : idx ))
-        local tw=0 ci ch
+        local tw=0 ci ch ch_bytes
         for (( ci=0; ci<${#t}; ci++ )); do
             ch="${t:$ci:1}"
-            if [[ "$ch" == [![:ascii:]] ]]; then
+            ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
+            if (( ch_bytes > 1 )); then
                 (( tw += 2 ))
             else
                 (( tw += 1 ))
@@ -218,13 +221,18 @@ prompt_input() {
     local result=""
 
     local row=$(( TERM_LINES - 1 ))
-    printf "\033[%d;1H\033[K\033[48;5;236m\033[1;33m ✎ %s \033[0m" "$row" "$prompt_label" >/dev/tty
+    if (( BASH_VERSINFO[0] >= 4 )) || [[ -z "$default_val" ]]; then
+        printf "\033[%d;1H\033[K\033[48;5;236m\033[1;33m ✎ %s \033[0m" "$row" "$prompt_label" >/dev/tty
+    else
+        printf "\033[%d;1H\033[K\033[48;5;236m\033[1;33m ✎ %s [Enter=%s] \033[0m" "$row" "$prompt_label" "$default_val" >/dev/tty
+    fi
     tput cnorm >/dev/tty 2>/dev/null || true
     stty echo icanon </dev/tty 2>/dev/null || true
-    if [[ -n "$default_val" ]]; then
+    if [[ -n "$default_val" ]] && (( BASH_VERSINFO[0] >= 4 )); then
         IFS= read -re -i "$default_val" result </dev/tty || result=""
     else
         IFS= read -re result </dev/tty || result=""
+        [[ -z "$result" && -n "$default_val" ]] && result="$default_val"
     fi
     stty -echo -icanon </dev/tty 2>/dev/null || true
     tput civis >/dev/tty 2>/dev/null || true

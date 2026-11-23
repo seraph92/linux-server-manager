@@ -13,6 +13,64 @@ run_security_checks() {
     SEC_SCORE=100
     SEC_FINDINGS=()
 
+    if is_macos; then
+        # 1. System Integrity Protection (SIP)
+        local sip_st
+        sip_st=$(csrutil status 2>/dev/null || echo "")
+        if contains_ci "$sip_st" "enabled"; then
+            SEC_FINDINGS+=("$(badge_ok) SIP (System Integrity Protection) 활성화됨")
+        else
+            SEC_SCORE=$(( SEC_SCORE - 25 ))
+            SEC_FINDINGS+=("$(badge_crit) SIP (System Integrity Protection) 비활성화됨: ${sip_st:-확인 불가}")
+        fi
+
+        # 2. FileVault Disk Encryption
+        local fv_st
+        fv_st=$(fdesetup status 2>/dev/null || echo "")
+        if contains_ci "$fv_st" "On"; then
+            SEC_FINDINGS+=("$(badge_ok) FileVault 디스크 전체 암호화 활성화됨")
+        else
+            SEC_SCORE=$(( SEC_SCORE - 20 ))
+            SEC_FINDINGS+=("$(badge_warn) FileVault 디스크 암호화가 꺼져 있습니다 (${fv_st:-확인 불가})")
+        fi
+
+        # 3. Gatekeeper
+        local gk_st
+        gk_st=$(spctl --status 2>/dev/null || echo "")
+        if contains_ci "$gk_st" "enabled"; then
+            SEC_FINDINGS+=("$(badge_ok) Gatekeeper 앱 실행 보안 검사 활성화됨")
+        else
+            SEC_SCORE=$(( SEC_SCORE - 15 ))
+            SEC_FINDINGS+=("$(badge_warn) Gatekeeper가 비활성화되어 있습니다")
+        fi
+
+        # 4. Application Firewall
+        local fw_st
+        fw_st=$(/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate 2>/dev/null || echo "")
+        if contains_ci "$fw_st" "enabled"; then
+            SEC_FINDINGS+=("$(badge_ok) macOS 응용 프로그램 방화벽 활성화됨")
+        else
+            SEC_SCORE=$(( SEC_SCORE - 15 ))
+            SEC_FINDINGS+=("$(badge_warn) macOS 응용 프로그램 방화벽이 비활성 상태입니다")
+        fi
+
+        # 5. Admin Group Members
+        local admins
+        admins=$(dscl . -read /Groups/admin GroupMembership 2>/dev/null | sed 's/^GroupMembership: //')
+        SEC_FINDINGS+=("$(badge_info) macOS 관리자(admin) 그룹 계정: ${C_YELLOW}${admins:-확인 불가}${C_RESET}")
+
+        # 6. Remote Login (SSH)
+        if launchctl list com.openssh.sshd >/dev/null 2>&1; then
+            SEC_FINDINGS+=("$(badge_info) 원격 로그인(SSH) 데몬이 활성화되어 있습니다")
+        else
+            SEC_FINDINGS+=("$(badge_ok) 원격 로그인(SSH) 데몬 비활성 상태")
+        fi
+
+        (( SEC_SCORE < 0 )) && SEC_SCORE=0
+        return
+    fi
+
+    # Linux Security Checks
     # 1. UID 0 accounts check
     local uid0_users
     uid0_users=$(awk -F: '$3 == 0 {print $1}' /etc/passwd | tr '\n' ' ')
@@ -40,21 +98,26 @@ run_security_checks() {
         pass_auth=$( grep -iE '^[[:space:]]*PasswordAuthentication' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n 1 | awk '{print $2}' )
         empty_pass=$( grep -iE '^[[:space:]]*PermitEmptyPasswords' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tail -n 1 | awk '{print $2}' )
 
-        if [[ "${root_login,,}" == "no" || "${root_login,,}" == "prohibit-password" ]]; then
+        local root_l pass_l empty_l
+        root_l=$(to_lower "$root_login")
+        pass_l=$(to_lower "$pass_auth")
+        empty_l=$(to_lower "$empty_pass")
+
+        if [[ "$root_l" == "no" || "$root_l" == "prohibit-password" ]]; then
             SEC_FINDINGS+=("$(badge_ok) SSH Root 직접 패스워드 로그인 제한됨 (PermitRootLogin: ${root_login:-prohibit-password})")
         else
             SEC_SCORE=$(( SEC_SCORE - 15 ))
             SEC_FINDINGS+=("$(badge_warn) SSH Root 로그인 설정 확인 필요 (PermitRootLogin: ${root_login:-기본값(prohibit-password)})")
         fi
 
-        if [[ "${pass_auth,,}" == "no" ]]; then
+        if [[ "$pass_l" == "no" ]]; then
             SEC_FINDINGS+=("$(badge_ok) SSH 패스워드 인증 비활성화됨 (키 기반 인증 전용)")
         else
             SEC_SCORE=$(( SEC_SCORE - 10 ))
             SEC_FINDINGS+=("$(badge_warn) SSH 패스워드 인증이 허용되어 있습니다 (Brute-force 방어를 위해 키 인증 권장)")
         fi
 
-        if [[ "${empty_pass,,}" == "yes" ]]; then
+        if [[ "$empty_l" == "yes" ]]; then
             SEC_SCORE=$(( SEC_SCORE - 25 ))
             SEC_FINDINGS+=("$(badge_crit) SSH 빈 패스워드 로그인이 허용되어 있습니다 (PermitEmptyPasswords yes)")
         else
@@ -66,8 +129,8 @@ run_security_checks() {
 
     # 5. Critical file permissions
     local p_passwd p_shadow
-    p_passwd=$(stat -c "%a" /etc/passwd 2>/dev/null || echo 644)
-    p_shadow=$(stat -c "%a" /etc/shadow 2>/dev/null || echo 640)
+    p_passwd=$(get_file_perms /etc/passwd || echo 644)
+    p_shadow=$(get_file_perms /etc/shadow || echo 640)
 
     if (( p_passwd <= 644 )); then
         SEC_FINDINGS+=("$(badge_ok) /etc/passwd 파일 권한 안전 (${p_passwd})")
