@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# bin/lsm-sysinfo - Quick CLI Motherboard, BIOS, RAM Speed/Slots & PCIe hardware report
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+source "${ROOT_DIR}/lib/utils.sh"
+source "${ROOT_DIR}/lib/ui.sh"
+source "${ROOT_DIR}/modules/hardware.sh"
+render_system_hw_report

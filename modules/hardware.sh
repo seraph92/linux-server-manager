@@ -293,7 +293,7 @@ render_hardware_tab() {
         done
     fi
 
-    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[Enter]${C_WHITE}상세 ${C_CYAN}[s]${C_WHITE}SMART ${C_CYAN}[c]${C_WHITE}CPU가상화 ${C_CYAN}[v]${C_WHITE}필터 ${C_CYAN}[l]${C_WHITE}USB로그 ${C_CYAN}[p]${C_WHITE}H/W트리 ${C_CYAN}[m]${C_WHITE}마운트"
+    draw_bottom_bar "${C_CYAN}[↑/↓]${C_WHITE}이동 ${C_CYAN}[Enter]${C_WHITE}상세 ${C_CYAN}[s]${C_WHITE}SMART ${C_CYAN}[c]${C_WHITE}CPU가상화 ${C_CYAN}[p]${C_WHITE}H/W·메모리스펙 ${C_CYAN}[v]${C_WHITE}필터 ${C_CYAN}[l]${C_WHITE}USB로그 ${C_CYAN}[m]${C_WHITE}마운트"
     buf_flush
 }
 
@@ -393,14 +393,14 @@ handle_hardware_key() {
                 "
             fi
             ;;
-        p)
+        p|P|h|H)
             if is_macos; then
-                with_normal_term system_profiler SPHardwareDataType SPStorageDataType
+                with_normal_term system_profiler SPHardwareDataType SPMemoryDataType SPStorageDataType
             else
-                with_normal_term bash -c "
-                    echo '=== [시스템 전체 하드웨어 요약 트리 (lshw -short)] ==='
-                    lshw -short 2>/dev/null | head -n 45 || lspci
-                "
+                if has_sudo_access || prompt_confirm "메모리 슬롯/속도(DDR/MHz) 및 메인보드 상세(dmidecode) 조회를 위해 sudo 인증을 진행할까요? (N: 기본 정보만 표시)"; then
+                    ensure_sudo >/dev/null 2>&1 || true
+                fi
+                with_normal_term render_system_hw_report
             fi
             ;;
         c|C)
@@ -439,4 +439,74 @@ handle_hardware_key() {
             fi
             ;;
     esac
+}
+
+render_system_hw_report() {
+    if is_macos; then
+        system_profiler SPHardwareDataType SPMemoryDataType SPStorageDataType
+        return
+    fi
+
+    echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+    echo -e "\033[1;36m 🔧 시스템 전체 하드웨어 상세 스펙 (메인보드 / BIOS / 메모리 슬롯·속도 / PCIe)\033[0m"
+    echo -e "\033[1;36m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+
+    echo -e "\n\033[1;33m[1. 시스템 / 메인보드 / BIOS 정보]\033[0m"
+    local sys_v sys_p brd_v brd_n bios_v bios_d boot_mode="Legacy BIOS"
+    sys_v=$(cat /sys/devices/virtual/dmi/id/sys_vendor 2>/dev/null || echo "-")
+    sys_p=$(cat /sys/devices/virtual/dmi/id/product_name 2>/dev/null || echo "-")
+    brd_v=$(cat /sys/devices/virtual/dmi/id/board_vendor 2>/dev/null || echo "-")
+    brd_n=$(cat /sys/devices/virtual/dmi/id/board_name 2>/dev/null || echo "-")
+    bios_v=$(cat /sys/devices/virtual/dmi/id/bios_version 2>/dev/null || echo "-")
+    bios_d=$(cat /sys/devices/virtual/dmi/id/bios_date 2>/dev/null || echo "-")
+    [[ -d /sys/firmware/efi ]] && boot_mode="UEFI"
+    printf "  • %-22s : %s %s\n" "시스템 모델" "$sys_v" "$sys_p"
+    printf "  • %-22s : %s %s\n" "메인보드" "$brd_v" "$brd_n"
+    printf "  • %-22s : %s (날짜: %s) │ 부팅 모드: %s\n" "BIOS/UEFI 버전" "$bios_v" "$bios_d" "$boot_mode"
+
+    echo -e "\n\033[1;33m[2. 메모리(RAM) 슬롯 및 동작 속도 상세]\033[0m"
+    if has_sudo_access && command -v dmidecode >/dev/null 2>&1; then
+        run_privileged dmidecode -t memory 2>/dev/null | awk '
+            /^Memory Device$/ { in_dev=1; size=""; loc=""; type=""; spd=""; cfg_spd=""; mfg=""; part=""; next }
+            in_dev && /^$/ {
+                if (loc != "" && size != "") {
+                    if (size ~ /No Module/) {
+                        printf "  • %-14s : [빈 슬롯]\n", loc
+                    } else {
+                        printf "  • %-14s : %-8s │ %-6s │ 속도: %-12s (설정: %-10s) │ 제조사: %s (%s)\n", loc, size, type, spd, cfg_spd, mfg, part
+                    }
+                }
+                in_dev=0; next
+            }
+            in_dev && /^\tSize:/ { sub(/^\tSize: /,""); size=$0 }
+            in_dev && /^\tLocator:/ { sub(/^\tLocator: /,""); loc=$0 }
+            in_dev && /^\tType:/ { sub(/^\tType: /,""); type=$0 }
+            in_dev && /^\tSpeed:/ { sub(/^\tSpeed: /,""); spd=$0 }
+            in_dev && /^\tConfigured Memory Speed:/ { sub(/^\tConfigured Memory Speed: /,""); cfg_spd=$0 }
+            in_dev && /^\tManufacturer:/ { sub(/^\tManufacturer: /,""); mfg=$0 }
+            in_dev && /^\tPart Number:/ { sub(/^\tPart Number: /,""); part=$0 }
+        '
+    else
+        awk '/^(MemTotal|MemFree|MemAvailable|SwapTotal|HardwareCorrupted)/{printf "  • %s\n", $0}' /proc/meminfo 2>/dev/null
+        echo -e "  \033[0;90m(슬롯별 DDR 규격 및 MHz 속도 조회는 [A] 키로 sudo 인증 후 다시 [p] 키를 누르세요)\033[0m"
+    fi
+
+    echo -e "\n\033[1;33m[3. PCIe / 네트워크 / 오디오 / 컨트롤러 장치 (lspci)]\033[0m"
+    lspci 2>/dev/null | sed 's/^/  /' | head -n 25
+
+    echo -e "\n\033[1;33m[4. 하드웨어 온도 센서 현황 (/sys/class/hwmon)]\033[0m"
+    local h t
+    for h in /sys/class/hwmon/hwmon*; do
+        [[ -r "$h/name" ]] || continue
+        local hname
+        hname=$(cat "$h/name" 2>/dev/null)
+        for t in "$h"/temp*_input; do
+            [[ -r "$t" ]] || continue
+            local t_base="${t%_input}"
+            local t_lbl t_val
+            t_lbl=$(cat "${t_base}_label" 2>/dev/null || basename "$t_base")
+            t_val=$(cat "$t" 2>/dev/null)
+            printf "  • %-12s | %-16s : %d.%d °C\n" "$hname" "$t_lbl" $((t_val/1000)) $(((t_val%1000)/100))
+        done
+    done
 }
