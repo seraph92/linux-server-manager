@@ -5,10 +5,21 @@ SVC_SUBMODE="services"   # "services" or "processes"
 SVC_CURSOR=0
 SVC_FILTER=""
 PROC_SORT="-%cpu"        # "-%cpu" or "-%mem"
+SVC_LOADED=false
 declare -a SVC_ITEMS=()
 declare -a SVC_KEYS=()
 
 load_services_data() {
+    local force="${1:-false}"
+    if [[ "$SVC_LOADED" == true && "$force" != "true" ]]; then
+        SVC_LOADED=true
+    local count=${#SVC_ITEMS[@]}
+        (( count == 0 )) && SVC_CURSOR=0
+        (( count > 0 && SVC_CURSOR >= count )) && SVC_CURSOR=$(( count - 1 ))
+        (( SVC_CURSOR < 0 )) && SVC_CURSOR=0
+        return
+    fi
+
     SVC_ITEMS=()
     SVC_KEYS=()
 
@@ -53,6 +64,7 @@ load_services_data() {
         done < <(eval "$ps_proc_cmd" | head -n 120)
     fi
 
+    SVC_LOADED=true
     local count=${#SVC_ITEMS[@]}
     if (( count == 0 )); then
         SVC_CURSOR=0
@@ -145,29 +157,38 @@ handle_services_key() {
         p)
             SVC_SUBMODE="processes"
             SVC_CURSOR=0
+            SVC_LOADED=false
             STATUS_MSG="프로세스 관리 모드로 전환했습니다."
             ;;
         v)
             SVC_SUBMODE="services"
             SVC_CURSOR=0
+            SVC_LOADED=false
             STATUS_MSG="systemd 서비스 관리 모드로 전환했습니다."
             ;;
         /)
             SVC_FILTER=$(prompt_input "검색할 서비스/프로세스 이름 입력 (빈 값이면 전체 보기):" "$SVC_FILTER")
             SVC_CURSOR=0
+            SVC_LOADED=false
             STATUS_MSG="필터가 적용되었습니다: '${SVC_FILTER:-전체}'"
             ;;
         c)
             if [[ "$SVC_SUBMODE" == "processes" ]]; then
                 PROC_SORT="-%cpu"
+                SVC_LOADED=false
                 STATUS_MSG="CPU 사용률 순으로 정렬합니다."
             fi
             ;;
         m)
             if [[ "$SVC_SUBMODE" == "processes" ]]; then
                 PROC_SORT="-%mem"
+                SVC_LOADED=false
                 STATUS_MSG="메모리 사용률 순으로 정렬합니다."
             fi
+            ;;
+        R)
+            SVC_LOADED=false
+            STATUS_MSG="목록을 새로고침했습니다."
             ;;
         s)
             if [[ "$SVC_SUBMODE" == "services" && -n "$target" ]]; then

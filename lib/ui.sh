@@ -22,9 +22,11 @@ BG_TAB_INACTIVE="\033[48;5;238m\033[0;37m"
 BG_SELECTED="\033[48;5;24m\033[1;37m"
 BG_FOOTER="\033[48;5;235m"
 
-# Terminal dimensions
+# Terminal dimensions (updated on startup and SIGWINCH)
 TERM_COLS=100
 TERM_LINES=30
+TERM_SIZE_DIRTY=true
+LSM_HOST_NAME=""
 
 # Mouse hit-testing state
 declare -a TAB_HIT_START=()
@@ -54,10 +56,17 @@ set_list_bounds() {
 FRAME_BUF=""
 
 update_term_size() {
-    TERM_COLS=$(tput cols 2>/dev/null || echo 100)
-    TERM_LINES=$(tput lines 2>/dev/null || echo 30)
-    (( TERM_COLS < 80 )) && TERM_COLS=80
-    (( TERM_LINES < 24 )) && TERM_LINES=24
+    if [[ "$TERM_SIZE_DIRTY" == true ]]; then
+        TERM_COLS=$(tput cols 2>/dev/null || echo 100)
+        TERM_LINES=$(tput lines 2>/dev/null || echo 30)
+        (( TERM_COLS < 80 )) && TERM_COLS=80
+        (( TERM_LINES < 24 )) && TERM_LINES=24
+        TERM_SIZE_DIRTY=false
+    fi
+}
+
+on_term_resize() {
+    TERM_SIZE_DIRTY=true
 }
 
 buf_reset() {
@@ -91,10 +100,11 @@ draw_hr() {
 draw_section_header() {
     local title="$1"
     local right_info="${2:-}"
-    local prefix="━━ ${title} "
-    local clean_right
-    clean_right=$(printf "%s" "$right_info" | strip_ansi)
-    local fill_len=$(( TERM_COLS - ${#prefix} - ${#clean_right} - 2 ))
+    local clean_right="${right_info//$'\x1b'*/}"
+    if [[ "$right_info" == *$'\x1b'* ]]; then
+        clean_right=$(printf "%s" "$right_info" | sed -E 's/\x1B\[[0-9;]*[a-zA-Z]//g')
+    fi
+    local fill_len=$(( TERM_COLS - ${#title} - ${#clean_right} - 8 ))
     (( fill_len < 2 )) && fill_len=2
     local fill=""
     printf -v fill "%*s" "$fill_len" ""
@@ -133,10 +143,10 @@ render_bar() {
 # Draw the top status bar and navigation tabs
 draw_top_bar() {
     local active_tab="$1"
-    local host_name
-    host_name=$(hostname 2>/dev/null || echo "linux-server")
-    local now_str
-    now_str=$(date '+%Y-%m-%d %H:%M:%S')
+    [[ -z "$LSM_HOST_NAME" ]] && LSM_HOST_NAME=$(hostname 2>/dev/null || echo "linux-server")
+    local host_name="$LSM_HOST_NAME"
+    local now_str=""
+    printf -v now_str '%(%Y-%m-%d %H:%M:%S)T' -1 2>/dev/null || now_str=$(date '+%Y-%m-%d %H:%M:%S')
     local user_badge
     if (( EUID == 0 )); then
         user_badge="${C_GREEN}● root${C_RESET}"
@@ -172,11 +182,11 @@ draw_top_bar() {
 
     for t in "${tabs[@]}"; do
         local tab_num=$(( idx == 10 ? 0 : idx ))
-        local tw=0 ci ch ch_bytes
+        local tw=0 ci ch ch_len
         for (( ci=0; ci<${#t}; ci++ )); do
             ch="${t:$ci:1}"
-            ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
-            if (( ch_bytes > 1 )); then
+            { local LC_ALL=C; ch_len=${#ch}; }
+            if (( ch_len > 1 )); then
                 (( tw += 2 ))
             else
                 (( tw += 1 ))

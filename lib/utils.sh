@@ -7,6 +7,8 @@ is_macos() { [[ "$LSM_OS" == "Darwin" ]]; }
 
 # In-memory sudo password cache for the current TUI session (never written to disk)
 LSM_SUDO_PASS=""
+LSM_SUDO_CACHED_RES=1
+LSM_SUDO_CHECK_TS=0
 
 # Bash 3.2-safe case conversion & case-insensitive substring check
 to_lower() {
@@ -62,85 +64,103 @@ strip_ansi() {
     sed -E 's/\x1B\[[0-9;]*[a-zA-Z]//g'
 }
 
-# Truncate or pad string to exact visual column width (Bash 3.2 + UTF-8 Korean safe)
-fit_str() {
-    local str="$1"
-    local width="${2:-10}"
+# Zero-fork truncate/pad into variable: fit_var <out_var> <str> <width>
+fit_var() {
+    local _out_var="$1"
+    local str="$2"
+    local width="${3:-10}"
     (( width < 2 )) && width=2
 
-    local clean
-    clean=$(printf "%s" "$str" | strip_ansi | tr -d '\r\n')
+    local clean="${str//$'\r'/}"
+    clean="${clean//$'\n'/}"
+    if [[ "$clean" == *$'\x1b'* ]]; then
+        clean=$(printf "%s" "$clean" | sed -E 's/\x1B\[[0-9;]*[a-zA-Z]//g')
+    fi
+
     local char_len=${#clean}
-
-    # Check if pure ASCII (LC_ALL=C byte length == char length)
     local byte_len
-    byte_len=$(LC_ALL=C printf "%s" "$clean" | wc -c | tr -d ' ')
+    { local LC_ALL=C; byte_len=${#clean}; }
 
+    local _res=""
     if (( byte_len == char_len )); then
         if (( char_len > width )); then
             if (( width > 2 )); then
-                printf "%s.." "${clean:0:$((width-2))}"
+                _res="${clean:0:$((width-2))}.."
             else
-                printf "%s" "${clean:0:$width}"
+                _res="${clean:0:$width}"
             fi
         else
-            printf "%s%*s" "$str" $((width - char_len)) ""
-        fi
-        return
-    fi
-
-    # Multi-byte (Korean/UTF-8) aware truncation and padding
-    local vis_w=0 i ch ch_bytes
-    for (( i=0; i<char_len; i++ )); do
-        ch="${clean:$i:1}"
-        ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
-        if (( ch_bytes > 1 )); then
-            (( vis_w += 2 ))
-        else
-            (( vis_w += 1 ))
-        fi
-    done
-
-    if (( vis_w > width )); then
-        local target=$(( width > 2 ? width - 2 : width ))
-        local out="" cur_w=0 ch_w
-        for (( i=0; i<char_len; i++ )); do
-            ch="${clean:$i:1}"
-            ch_bytes=$(LC_ALL=C printf "%s" "$ch" | wc -c | tr -d ' ')
-            if (( ch_bytes > 1 )); then
-                ch_w=2
-            else
-                ch_w=1
-            fi
-            if (( cur_w + ch_w > target )); then
-                break
-            fi
-            out+="$ch"
-            (( cur_w += ch_w ))
-        done
-        if (( width > 2 )); then
-            printf "%s..%*s" "$out" $(( width - cur_w - 2 )) ""
-        else
-            printf "%s%*s" "$out" $(( width - cur_w )) ""
+            printf -v _res "%s%*s" "$clean" $((width - char_len)) ""
         fi
     else
-        printf "%s%*s" "$str" $(( width - vis_w )) ""
+        local vis_w=0 i ch ch_len
+        for (( i=0; i<char_len; i++ )); do
+            ch="${clean:$i:1}"
+            { local LC_ALL=C; ch_len=${#ch}; }
+            if (( ch_len > 1 )); then
+                (( vis_w += 2 ))
+            else
+                (( vis_w += 1 ))
+            fi
+        done
+
+        if (( vis_w > width )); then
+            local target=$(( width > 2 ? width - 2 : width ))
+            local out="" cur_w=0 ch_w
+            for (( i=0; i<char_len; i++ )); do
+                ch="${clean:$i:1}"
+                { local LC_ALL=C; ch_len=${#ch}; }
+                if (( ch_len > 1 )); then
+                    ch_w=2
+                else
+                    ch_w=1
+                fi
+                (( cur_w + ch_w > target )) && break
+                out+="$ch"
+                (( cur_w += ch_w ))
+            done
+            if (( width > 2 )); then
+                printf -v _res "%s..%*s" "$out" $(( width - cur_w - 2 )) ""
+            else
+                printf -v _res "%s%*s" "$out" $(( width - cur_w )) ""
+            fi
+        else
+            printf -v _res "%s%*s" "$clean" $(( width - vis_w )) ""
+        fi
     fi
+
+    printf -v "$_out_var" "%s" "$_res"
 }
 
-# Check if root or sudo session is already active
+# Truncate or pad string to exact visual column width (Bash 3.2 + UTF-8 Korean safe)
+fit_str() {
+    local _tmp=""
+    fit_var _tmp "$1" "${2:-10}"
+    printf "%s" "$_tmp"
+}
+
+# Check if root or sudo session is already active (cached for 15s to avoid per-keypress fork)
 has_sudo_access() {
     if (( EUID == 0 )); then
         return 0
     fi
+    local now_s
+    printf -v now_s '%(%s)T' -1 2>/dev/null || now_s=$(date +%s)
+    if (( now_s - LSM_SUDO_CHECK_TS < 15 )); then
+        return "$LSM_SUDO_CACHED_RES"
+    fi
+    LSM_SUDO_CHECK_TS=$now_s
     if sudo -n true 2>/dev/null; then
+        LSM_SUDO_CACHED_RES=0
         return 0
     fi
     if [[ -n "$LSM_SUDO_PASS" ]]; then
         if printf '%s\n' "$LSM_SUDO_PASS" | sudo -S -p '' -v 2>/dev/null; then
+            LSM_SUDO_CACHED_RES=0
             return 0
         fi
     fi
+    LSM_SUDO_CACHED_RES=1
     return 1
 }
 
@@ -164,6 +184,8 @@ ensure_sudo() {
         fi
         if printf '%s\n' "$pw" | sudo -S -p '' -v 2>/dev/null; then
             LSM_SUDO_PASS="$pw"
+            LSM_SUDO_CACHED_RES=0
+            LSM_SUDO_CHECK_TS=0
             STATUS_MSG="관리자(sudo) 권한 인증이 완료되었습니다."
             return 0
         else

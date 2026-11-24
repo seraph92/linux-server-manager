@@ -132,14 +132,15 @@ open_quick_menu() {
     esac
 }
 
-# Read single key or escape sequence with timeout
-read_key() {
+# Read single key or escape sequence with timeout into variable (zero subshell fork)
+read_key_into() {
+    local _var="$1"
     local key=""
     local timeout_sec="2"
     [[ "$ACTIVE_TAB" != "1" && "$ACTIVE_TAB" != "8" ]] && timeout_sec="5"
 
     if ! IFS= read -rsn1 -t "$timeout_sec" key; then
-        echo "TIMEOUT"
+        printf -v "$_var" "TIMEOUT"
         return
     fi
 
@@ -147,37 +148,39 @@ read_key() {
         local seq=""
         IFS= read -rsn2 -t 0.05 seq || true
         case "$seq" in
-            "[A") echo "UP" ;;
-            "[B") echo "DOWN" ;;
-            "[C") echo "RIGHT" ;;
-            "[D") echo "LEFT" ;;
-            "[5") IFS= read -rsn1 -t 0.02 _ || true; echo "PGUP" ;;
-            "[6") IFS= read -rsn1 -t 0.02 _ || true; echo "PGDN" ;;
-            "[Z") echo "SHIFT_TAB" ;;
+            "[A") printf -v "$_var" "UP" ;;
+            "[B") printf -v "$_var" "DOWN" ;;
+            "[C") printf -v "$_var" "RIGHT" ;;
+            "[D") printf -v "$_var" "LEFT" ;;
+            "[5") IFS= read -rsn1 -t 0.02 _ || true; printf -v "$_var" "PGUP" ;;
+            "[6") IFS= read -rsn1 -t 0.02 _ || true; printf -v "$_var" "PGDN" ;;
+            "[Z") printf -v "$_var" "SHIFT_TAB" ;;
             "[<")
                 local m_buf="" m_ch=""
                 while IFS= read -rsn1 -t 0.05 m_ch; do
                     if [[ "$m_ch" == "M" || "$m_ch" == "m" ]]; then
-                        echo "MOUSE:${m_buf}:${m_ch}"
+                        printf -v "$_var" "MOUSE:%s:%s" "$m_buf" "$m_ch"
                         return
                     fi
                     m_buf+="$m_ch"
                     (( ${#m_buf} > 24 )) && break
                 done
-                echo "ESC"
+                printf -v "$_var" "ESC"
                 ;;
-            *)    echo "ESC" ;;
+            *)    printf -v "$_var" "ESC" ;;
         esac
     elif [[ "$key" == $'\t' ]]; then
-        echo "TAB"
+        printf -v "$_var" "TAB"
     elif [[ "$key" == "" ]]; then
-        echo "ENTER"
+        printf -v "$_var" "ENTER"
     else
-        echo "$key"
+        printf -v "$_var" "%s" "$key"
     fi
 }
 
 reset_tab_caches() {
+    SVC_LOADED=false
+    NET_LOADED=false
     DOCKER_LOADED=false
     PKG_LOADED=false
     STORAGE_LOADED=false
@@ -297,7 +300,7 @@ fi
 
 # Initialize terminal for full-screen TUI
 trap cleanup_term EXIT INT TERM
-trap update_term_size WINCH
+trap on_term_resize WINCH
 
 update_term_size
 sample_cpu_and_net
@@ -326,7 +329,7 @@ while [[ "$RUNNING" == true ]]; do
         *) ACTIVE_TAB=1; render_overview_tab ;;
     esac
 
-    KEY=$(read_key)
+    read_key_into KEY
     [[ "$KEY" == "TIMEOUT" ]] && continue
 
     if [[ "$KEY" == MOUSE:* ]]; then
