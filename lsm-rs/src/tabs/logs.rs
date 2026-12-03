@@ -1,0 +1,305 @@
+// [3] 실시간 로그 뷰어 및 검색 탭 모듈 (macOS log / Linux journalctl & syslog)
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph};
+use ratatui::Frame;
+
+use crate::sudo::SudoManager;
+use crate::sys::{contains_ci, is_macos, run_shell, shell_quote};
+use crate::tabs::{DialogKind, PendingAction, TabNavKey};
+
+#[derive(Debug, Clone)]
+struct LogSource {
+    id: &'static str,
+    name: &'static str,
+}
+
+pub struct LogsTab {
+    sources: Vec<LogSource>,
+    pub source_idx: usize,
+    pub unit_name: String,
+    pub grep: String,
+    pub scroll: usize,
+    pub lines: Vec<String>,
+    pub loaded: bool,
+}
+
+impl Default for LogsTab {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LogsTab {
+    pub fn new() -> Self {
+        let (sources, unit_name) = if is_macos() {
+            (
+                vec![
+                    LogSource { id: "mac:all", name: "통합 로그(log show 5m)" },
+                    LogSource { id: "mac:err", name: "에러 로그(Error/Fault)" },
+                    LogSource { id: "mac:kernel", name: "커널 로그(kernel)" },
+                    LogSource { id: "mac:proc", name: "특정 프로세스 로그" },
+                    LogSource { id: "file:/var/log/system.log", name: "/var/log/system.log" },
+                    LogSource { id: "file:/var/log/install.log", name: "/var/log/install.log" },
+                ],
+                "sshd".to_string(),
+            )
+        } else {
+            (
+                vec![
+                    LogSource { id: "journal:all", name: "시스템 전체(journalctl)" },
+                    LogSource { id: "journal:err", name: "에러/치명적 로그(-p err)" },
+                    LogSource { id: "journal:kernel", name: "커널 로그(dmesg/-k)" },
+                    LogSource { id: "journal:unit", name: "특정 유닛 로그(-u)" },
+                    LogSource { id: "file:/var/log/syslog", name: "/var/log/syslog" },
+                    LogSource { id: "file:/var/log/auth.log", name: "/var/log/auth.log" },
+                ],
+                "ssh.service".to_string(),
+            )
+        };
+        Self {
+            sources,
+            source_idx: 0,
+            unit_name,
+            grep: String::new(),
+            scroll: 0,
+            lines: Vec::new(),
+            loaded: false,
+        }
+    }
+
+    pub fn load(&mut self, sudo: &mut SudoManager, force: bool) {
+        if self.loaded && !force {
+            return;
+        }
+        let src = self.sources[self.source_idx].id;
+        let fetch_count = 200;
+        let q_unit = shell_quote(&self.unit_name);
+
+        let raw_output = match src {
+            "mac:all" => run_shell(&format!("log show --last 5m --style compact 2>/dev/null | tail -n {}", fetch_count)),
+            "mac:err" => run_shell(&format!(
+                "log show --last 30m --predicate 'messageType == error OR messageType == fault' --style compact 2>/dev/null | tail -n {}",
+                fetch_count
+            )),
+            "mac:kernel" => run_shell(&format!(
+                "log show --last 15m --predicate 'process == \"kernel\"' --style compact 2>/dev/null | tail -n {}",
+                fetch_count
+            )),
+            "mac:proc" => run_shell(&format!(
+                "log show --last 30m --predicate 'process == \"{}\"' --style compact 2>/dev/null | tail -n {}",
+                self.unit_name.replace('"', ""),
+                fetch_count
+            )),
+            "journal:all" => run_shell(&format!("journalctl -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
+            "journal:err" => run_shell(&format!("journalctl -p err..emerg -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
+            "journal:kernel" => run_shell(&format!("journalctl -k -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
+            "journal:unit" => run_shell(&format!(
+                "journalctl -u {} -n {} --no-pager -o short-iso 2>/dev/null",
+                q_unit, fetch_count
+            )),
+            s if s.starts_with("file:") => {
+                let path = &s[5..];
+                if let Ok(content) = std::fs::read_to_string(path) {
+                    let tail: Vec<&str> = content.lines().rev().take(fetch_count).collect();
+                    Some(tail.into_iter().rev().collect::<Vec<_>>().join("\n"))
+                } else if sudo.has_access() {
+                    let cmd = format!("tail -n {} {}", fetch_count, shell_quote(path));
+                    sudo.run_privileged_sh(&cmd)
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                } else {
+                    Some(format!(
+                        "[안내] {} 파일 조회에는 관리자 권한이 필요합니다. [A] 키로 sudo 인증 후 [R] 키로 새로고침하세요.",
+                        path
+                    ))
+                }
+            }
+            _ => None,
+        };
+
+        let text = raw_output.unwrap_or_default();
+        self.lines = text
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .filter(|l| contains_ci(l, &self.grep))
+            .map(|l| l.to_string())
+            .collect();
+        self.loaded = true;
+    }
+
+    pub fn handle_key(&mut self, key: TabNavKey) -> PendingAction {
+        match key {
+            TabNavKey::Char('s') | TabNavKey::Right => {
+                self.source_idx = (self.source_idx + 1) % self.sources.len();
+                self.scroll = 0;
+                self.loaded = false;
+                PendingAction::Status(format!("로그 소스 변경: {}", self.sources[self.source_idx].name))
+            }
+            TabNavKey::Left => {
+                self.source_idx = (self.source_idx + self.sources.len() - 1) % self.sources.len();
+                self.scroll = 0;
+                self.loaded = false;
+                PendingAction::Status(format!("로그 소스 변경: {}", self.sources[self.source_idx].name))
+            }
+            TabNavKey::Up | TabNavKey::Char('k') => {
+                self.scroll = self.scroll.saturating_add(3);
+                PendingAction::None
+            }
+            TabNavKey::Down | TabNavKey::Char('j') => {
+                self.scroll = self.scroll.saturating_sub(3);
+                PendingAction::None
+            }
+            TabNavKey::PageUp => {
+                self.scroll = self.scroll.saturating_add(15);
+                PendingAction::None
+            }
+            TabNavKey::PageDown => {
+                self.scroll = self.scroll.saturating_sub(15);
+                PendingAction::None
+            }
+            TabNavKey::Char('b') => {
+                self.scroll = 0;
+                PendingAction::Status("가장 최신 로그 위치로 이동했습니다.".to_string())
+            }
+            TabNavKey::Char('r') | TabNavKey::Char('R') => {
+                self.loaded = false;
+                PendingAction::Status("로그를 새로고침했습니다.".to_string())
+            }
+            TabNavKey::Char('/') => PendingAction::NeedInput {
+                title: "로그 내 검색할 키워드 입력 (초기화하려면 빈 값 입력)".to_string(),
+                initial: self.grep.clone(),
+                kind: DialogKind::LogFilter,
+            },
+            TabNavKey::Char('u') => PendingAction::NeedInput {
+                title: "조회할 서비스/프로세스 이름 입력 (예: ssh.service / sshd)".to_string(),
+                initial: self.unit_name.clone(),
+                kind: DialogKind::LogUnit,
+            },
+            TabNavKey::Char('f') => {
+                let src = self.sources[self.source_idx].id;
+                let qu = shell_quote(&self.unit_name);
+                let (script, privileged) = match src {
+                    "mac:all" => ("echo '=== macOS 실시간 로그 (Ctrl+C 종료) ==='; log stream --style compact".to_string(), false),
+                    "mac:err" => ("echo '=== macOS 실시간 에러 로그 (Ctrl+C 종료) ==='; log stream --level error --style compact".to_string(), false),
+                    "mac:kernel" => ("echo '=== macOS 실시간 커널 로그 (Ctrl+C 종료) ==='; log stream --predicate 'process == \"kernel\"' --style compact".to_string(), false),
+                    "mac:proc" => (format!("echo '=== macOS {} 실시간 로그 (Ctrl+C 종료) ==='; log stream --predicate 'process == \"{}\"' --style compact", self.unit_name, self.unit_name.replace('"', "")), false),
+                    "journal:all" => ("echo '=== 실시간 로그 (Ctrl+C 종료) ==='; journalctl -f".to_string(), false),
+                    "journal:err" => ("echo '=== 실시간 에러 로그 (Ctrl+C 종료) ==='; journalctl -p err..emerg -f".to_string(), false),
+                    "journal:kernel" => ("echo '=== 실시간 커널 로그 (Ctrl+C 종료) ==='; journalctl -k -f".to_string(), false),
+                    "journal:unit" => (format!("echo '=== 실시간 {} 로그 (Ctrl+C 종료) ==='; journalctl -u {} -f", self.unit_name, qu), false),
+                    s if s.starts_with("file:") => (format!("tail -f {}", shell_quote(&s[5..])), true),
+                    _ => return PendingAction::None,
+                };
+                if privileged {
+                    PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
+                        script,
+                        privileged: true,
+                        reload_active_tab: false,
+                        status_after: None,
+                    }))
+                } else {
+                    PendingAction::RunExternal {
+                        script,
+                        privileged: false,
+                        reload_active_tab: false,
+                        status_after: None,
+                    }
+                }
+            }
+            _ => PendingAction::None,
+        }
+    }
+
+    pub fn render(&mut self, f: &mut Frame, area: Rect, sudo: &mut SudoManager) -> Option<Rect> {
+        self.load(sudo, false);
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(3), Constraint::Min(5)])
+            .split(area);
+
+        let src = &self.sources[self.source_idx];
+        let unit_info = if src.id == "journal:unit" || src.id == "mac:proc" {
+            format!(" ({})", self.unit_name)
+        } else {
+            String::new()
+        };
+        let grep_str = if self.grep.is_empty() {
+            "없음 (/ 키)".to_string()
+        } else {
+            format!("'{}'", self.grep)
+        };
+        let header = Paragraph::new(Line::from(vec![
+            Span::styled(" 소스: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(format!("{}{}", src.name, unit_info), Style::default().fg(Color::White).bg(Color::Blue)),
+            Span::raw("  │  "),
+            Span::styled("검색어: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(grep_str, Style::default().fg(Color::Yellow)),
+            Span::raw(format!("  │  오프셋: 위로 {}줄", self.scroll)),
+        ]))
+        .block(
+            Block::default()
+                .title(" 실시간 로그 뷰어 및 검색 (Logs) [s/←/→: 소스 전환] ")
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray)),
+        );
+        f.render_widget(header, chunks[0]);
+
+        let view_h = chunks[1].height.saturating_sub(2) as usize;
+        let total = self.lines.len();
+        let max_scroll = total.saturating_sub(view_h);
+        if self.scroll > max_scroll {
+            self.scroll = max_scroll;
+        }
+        let end = total.saturating_sub(self.scroll);
+        let start = end.saturating_sub(view_h);
+
+        let view_lines: Vec<Line> = if total == 0 {
+            vec![Line::from(Span::styled(
+                " 표시할 로그 항목이 없습니다.",
+                Style::default().fg(Color::Yellow),
+            ))]
+        } else {
+            self.lines[start..end]
+                .iter()
+                .map(|l| {
+                    let low = l.to_lowercase();
+                    let style = if low.contains("error")
+                        || low.contains("fail")
+                        || low.contains("crit")
+                        || low.contains("denied")
+                        || low.contains("fault")
+                    {
+                        Style::default().fg(Color::Red)
+                    } else if low.contains("warn") {
+                        Style::default().fg(Color::Yellow)
+                    } else {
+                        Style::default().fg(Color::White)
+                    };
+                    Line::from(Span::styled(format!(" {}", l), style))
+                })
+                .collect()
+        };
+
+        let log_widget = Paragraph::new(view_lines).block(
+            Block::default()
+                .borders(Borders::ALL)
+                .border_style(Style::default().fg(Color::DarkGray)),
+        );
+        f.render_widget(log_widget, chunks[1]);
+        None
+    }
+
+    pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
+        self.load(sudo, true);
+        let mut out = vec![format!(
+            "━━ [3] 로그 스냅샷 ({}) ━━",
+            self.sources[self.source_idx].name
+        )];
+        for l in self.lines.iter().rev().take(30).rev() {
+            out.push(format!("  {}", l));
+        }
+        out
+    }
+}

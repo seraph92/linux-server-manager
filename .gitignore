@@ -5,3 +5,5 @@ security-report-*.txt
 .DS_Store
 .env
 *.swp
+target/
+lsm-rs/target/

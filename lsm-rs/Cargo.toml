@@ -1,0 +1,13 @@
+[package]
+name = "lsm-rs"
+version = "0.1.0"
+edition = "2021"
+description = "Linux & macOS Server Manager (LSM/MSM) - Rust TUI & CLI"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+clap = { version = "4", features = ["derive"] }
+sysinfo = "0.33"
+chrono = "0.4"
+unicode-width = "0.2"

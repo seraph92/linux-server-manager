@@ -98,3 +98,41 @@ chmod +x ~/work/linux-server-manager/lsm.sh
 | `Enter` / `i` | 선택한 항목의 상세 상태 조회 |
 | `g` | `whiptail` 기반 팝업 빠른 작업 메뉴 열기 |
 | `q` | 메모리 내 인증 세션 초기화 및 터미널 화면 복원 후 종료 |
+
+---
+
+## 🦀 Rust 버전 (`lsm-rs`) — macOS 마우스 완벽 지원 & 단일 바이너리
+
+macOS 기본 Bash(3.2) 환경에서 마우스 SGR 이스케이프 시퀀스 처리 시 메뉴/단축키가 꼬이는 문제를 근본적으로 해결하기 위해, `ratatui` + `crossterm` 기반의 동일 기능 **Rust 단일 바이너리(`lsm-rs`)**를 제공합니다.
+
+### 빌드 및 실행
+```bash
+cd ~/work/linux-server-manager/lsm-rs
+
+# 릴리즈 빌드
+cargo build --release
+
+# 풀스크린 TUI 대시보드 실행
+./target/release/lsm-rs
+
+# 특정 탭으로 시작 / 스냅샷 출력
+./target/release/lsm-rs --tab 4
+./target/release/lsm-rs --snapshot --tab 2
+```
+
+### 단일 바이너리 서브커맨드
+기존 `bin/lsm-*` 스크립트와 동일한 요약을 서브커맨드로 즉시 실행할 수 있습니다.
+- `./target/release/lsm-rs status`: 서버 리소스 및 GPU 즉시 요약 (Tab 1)
+- `./target/release/lsm-rs ports`: 열린 포트 및 방화벽 상태 (Tab 4)
+- `./target/release/lsm-rs pkg`: 업그레이드 가능 패키지 현황 (Tab 6)
+- `./target/release/lsm-rs audit`: 시스템 보안 감사 결과 (Tab 7)
+- `./target/release/lsm-rs storage`: 스토리지 점유 현황 (Tab 8)
+- `./target/release/lsm-rs cron`: Crontab 및 타이머/launchd 현황 (Tab 9)
+- `./target/release/lsm-rs hw`: 물리 디스크(HDD/SSD/NVMe) 및 USB 디바이스 (Tab 0)
+- `./target/release/lsm-rs cpu`: CPU 아키텍처, 가상화(Hypervisor/KVM) 및 취약점 리포트
+- `./target/release/lsm-rs sysinfo`: 메인보드, BIOS, 메모리 및 PCIe 하드웨어 스펙
+
+### 테스트
+```bash
+cd ~/work/linux-server-manager/lsm-rs && cargo test
+```

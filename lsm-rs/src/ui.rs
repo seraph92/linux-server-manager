@@ -1,0 +1,328 @@
+// ratatui 기반 풀스크린 TUI 상단/하단 바, 탭 본문 및 팝업 모달 렌더러 모듈
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::Frame;
+use unicode_width::UnicodeWidthStr;
+
+use crate::app::{App, Modal};
+use crate::sys::{hostname, is_macos, now_hms};
+use crate::tabs::Tab;
+
+/// 전체 화면 프레임 렌더링 및 마우스 hit-map 갱신
+pub fn draw_ui(f: &mut Frame, app: &mut App) {
+    let area = f.area();
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(1), // 상단 헤더
+            Constraint::Length(1), // 10개 탭 바
+            Constraint::Min(10),   // 본문
+            Constraint::Length(1), // 상태 메시지
+            Constraint::Length(1), // 하단 단축키 가이드
+        ])
+        .split(area);
+
+    draw_top_header(f, chunks[0], app);
+    draw_tab_bar(f, chunks[1], app);
+
+    // 본문 렌더링 및 list_area 수집
+    let list_area = match app.active_tab {
+        Tab::Overview => app.overview.render(f, chunks[2]),
+        Tab::Services => app.services.render(f, chunks[2]),
+        Tab::Logs => app.logs.render(f, chunks[2], &mut app.sudo),
+        Tab::Network => app.network.render(f, chunks[2], &mut app.sudo),
+        Tab::Docker => app.docker.render(f, chunks[2], &mut app.sudo),
+        Tab::Packages => app.packages.render(f, chunks[2]),
+        Tab::Security => app.security.render(f, chunks[2]),
+        Tab::Storage => app.storage.render(f, chunks[2], &mut app.sudo),
+        Tab::Scheduler => app.scheduler.render(f, chunks[2]),
+        Tab::Hardware => app.hardware.render(f, chunks[2]),
+    };
+    app.hit_map.list_area = list_area;
+
+    draw_footer(f, chunks[3], chunks[4], app);
+
+    if let Some(modal) = app.modal.clone() {
+        draw_modal(f, area, &modal);
+    }
+}
+
+fn draw_top_header(f: &mut Frame, area: Rect, app: &mut App) {
+    let title = if is_macos() {
+        " MSM (macOS Server Manager - Rust) "
+    } else {
+        " LSM (Linux Server Manager - Rust) "
+    };
+    let host = hostname();
+    let now = now_hms();
+    let sudo_ok = app.sudo.cached_has_access();
+    let sudo_label = if sudo_ok {
+        " 🔓 sudo 인증됨 "
+    } else {
+        " 🔒 sudo 미인증([A]클릭) "
+    };
+    let sudo_style = if sudo_ok {
+        Style::default().fg(Color::Green).bg(Color::Rgb(40, 40, 45)).add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Yellow).bg(Color::Rgb(40, 40, 45)).add_modifier(Modifier::BOLD)
+    };
+
+    let left_txt = format!("{} │ 호스트: {} │ ", title, host);
+    let left_w = left_txt.width() as u16;
+    let badge_w = sudo_label.width() as u16;
+
+    app.hit_map.sudo_badge = Some(Rect {
+        x: area.x.saturating_add(left_w),
+        y: area.y,
+        width: badge_w,
+        height: 1,
+    });
+
+    let line = Line::from(vec![
+        Span::styled(
+            title,
+            Style::default()
+                .fg(Color::Cyan)
+                .bg(Color::Rgb(36, 36, 42))
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("│ 호스트: {} │ ", host),
+            Style::default().fg(Color::White).bg(Color::Rgb(36, 36, 42)),
+        ),
+        Span::styled(sudo_label, sudo_style),
+        Span::styled(
+            format!(" │ {}", now),
+            Style::default().fg(Color::Gray).bg(Color::Rgb(36, 36, 42)),
+        ),
+    ]);
+    f.render_widget(
+        Paragraph::new(line).style(Style::default().bg(Color::Rgb(36, 36, 42))),
+        area,
+    );
+}
+
+fn draw_tab_bar(f: &mut Frame, area: Rect, app: &mut App) {
+    app.hit_map.tab_rects.clear();
+    let mut spans = Vec::new();
+    let mut cur_x = area.x;
+
+    for tab in Tab::ALL {
+        let lbl = format!(" {} ", tab.label());
+        let w = lbl.width() as u16;
+        if cur_x.saturating_sub(area.x) + w > area.width {
+            break;
+        }
+        let rect = Rect {
+            x: cur_x,
+            y: area.y,
+            width: w,
+            height: 1,
+        };
+        app.hit_map.tab_rects.push((tab, rect));
+
+        let style = if tab == app.active_tab {
+            Style::default()
+                .fg(Color::White)
+                .bg(Color::Rgb(0, 120, 180))
+                .add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::Gray).bg(Color::Rgb(48, 48, 54))
+        };
+        spans.push(Span::styled(lbl, style));
+        spans.push(Span::raw(" "));
+        cur_x = cur_x.saturating_add(w + 1);
+    }
+
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
+    let status = Line::from(vec![
+        Span::styled(" 상태: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(&app.status_msg, Style::default().fg(Color::Yellow)),
+    ]);
+    f.render_widget(
+        Paragraph::new(status).style(Style::default().bg(Color::Rgb(32, 32, 36))),
+        status_area,
+    );
+
+    let tab_hints = match app.active_tab {
+        Tab::Overview => "[c]CPU상세 [v]GPU상세 [r]새로고침",
+        Tab::Services => "[↑/↓]이동 [p/v]모드전환 [/]검색 [s/x/r]제어 [t/K]시그널 [Enter]상세",
+        Tab::Logs => "[s/←/→]소스변경 [↑/↓]스크롤 [/]검색 [u]유닛 [f]Follow [b]최신",
+        Tab::Network => "[↑/↓]이동 [/]검색 [w]방화벽규칙 [t]방화벽토글 [c/Enter]상세",
+        Tab::Docker => "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리",
+        Tab::Packages => "[↑/↓]이동 [v]모드 [/]검색 [u]갱신 [U]전체업그레이드 [s]업데이트 [i/x/a]",
+        Tab::Security => "[u]로그인이력 [f]SUID감사 [w]리포트저장 [r]재점검",
+        Tab::Storage => "[↑/↓]이동 [Enter/u]진입/상위 [p]경로 [v]대용량 [l/c/x]정리 [b]블록",
+        Tab::Scheduler => "[↑/↓]이동 [v]모드 [a]추가 [x]삭제 [t]테스트 [E]편집 [Enter]상세",
+        Tab::Hardware => "[↑/↓]이동 [v]필터 [Enter]상세 [s]SMART [p]H/W스펙 [c]CPU [l]USB로그",
+    };
+
+    let help = Line::from(vec![
+        Span::styled(" [1-9,0/Tab]", Style::default().fg(Color::Cyan)),
+        Span::raw("탭전환 "),
+        Span::styled("[A]", Style::default().fg(Color::Cyan)),
+        Span::raw("sudo "),
+        Span::styled("[g]", Style::default().fg(Color::Cyan)),
+        Span::raw("빠른메뉴 "),
+        Span::styled("[q]", Style::default().fg(Color::Cyan)),
+        Span::raw("종료 │ "),
+        Span::styled(tab_hints, Style::default().fg(Color::White)),
+    ]);
+    f.render_widget(
+        Paragraph::new(help).style(Style::default().bg(Color::Rgb(28, 28, 32))),
+        help_area,
+    );
+}
+
+fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
+    match modal {
+        Modal::Password { prompt, input, .. } => {
+            let popup = centered_rect(70, 22, area);
+            f.render_widget(Clear, popup);
+            let masked: String = "*".repeat(input.chars().count());
+            let body = vec![
+                Line::from(Span::styled(prompt, Style::default().fg(Color::Yellow))),
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled(" 비밀번호: ", Style::default().fg(Color::Cyan)),
+                    Span::styled(format!("{}█", masked), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+                ]),
+                Line::from(""),
+                Line::from(Span::styled(" [Enter] 확인  │  [ESC] 취소", Style::default().fg(Color::DarkGray))),
+            ];
+            f.render_widget(
+                Paragraph::new(body).wrap(Wrap { trim: false }).block(
+                    Block::default()
+                        .title(" 관리자(sudo) 인증 ")
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Yellow)),
+                ),
+                popup,
+            );
+        }
+        Modal::Input { title, value, .. } => {
+            let popup = centered_rect(70, 22, area);
+            f.render_widget(Clear, popup);
+            let body = vec![
+                Line::from(Span::styled(title, Style::default().fg(Color::Cyan))),
+                Line::from(""),
+                Line::from(vec![
+                    Span::raw(" > "),
+                    Span::styled(format!("{}█", value), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+                ]),
+                Line::from(""),
+                Line::from(Span::styled(" [Enter] 적용  │  [ESC] 취소", Style::default().fg(Color::DarkGray))),
+            ];
+            f.render_widget(
+                Paragraph::new(body).wrap(Wrap { trim: false }).block(
+                    Block::default()
+                        .title(" 입력 프롬프트 ")
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                ),
+                popup,
+            );
+        }
+        Modal::Confirm { message, .. } => {
+            let popup = centered_rect(65, 22, area);
+            f.render_widget(Clear, popup);
+            let body = vec![
+                Line::from(Span::styled(message, Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
+                Line::from(""),
+                Line::from(Span::styled(" [Y / Enter] 예 (실행)   │   [N / ESC] 아니오 (취소)", Style::default().fg(Color::White))),
+            ];
+            f.render_widget(
+                Paragraph::new(body).wrap(Wrap { trim: false }).block(
+                    Block::default()
+                        .title(" 작업 확인 ")
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Yellow)),
+                ),
+                popup,
+            );
+        }
+        Modal::QuickMenu { selected } => {
+            let popup = centered_rect(65, 65, area);
+            f.render_widget(Clear, popup);
+            let items_txt = [
+                "1. 대시보드 (CPU / 메모리 / GPU / 디스크 I/O / 네트워크)",
+                "2. 서비스 및 프로세스 제어",
+                "3. 실시간 로그 뷰어 및 검색",
+                "4. 네트워크 열린 포트 및 방화벽 관리",
+                "5. Docker 컨테이너 조회 및 제어",
+                "6. 시스템 패키지 업데이트 및 설치/삭제",
+                "7. 시스템 보안 감사 및 취약점 점검",
+                "8. 스토리지 심층 분석 & 디스크 용량 정리",
+                "9. 스케줄러 관리 (Crontab / Timers / launchd)",
+                "0. 물리 디스크(HDD/SSD/SMART) 및 USB 디바이스",
+                "★ 관리자(sudo) 비밀번호 입력 및 권한 활성화",
+                "★ 전체 패키지 인덱스 갱신 및 일괄 업그레이드",
+                "★ 로그 및 캐시 원클릭 정리",
+            ];
+            let list_items: Vec<ListItem> = items_txt
+                .iter()
+                .map(|t| ListItem::new(format!(" {}", t)))
+                .collect();
+            let list = List::new(list_items)
+                .block(
+                    Block::default()
+                        .title(" LSM/MSM 빠른 작업 메뉴 (↑/↓ 이동, Enter 선택, ESC 닫기) ")
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                )
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(0, 120, 180))
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("▶ ");
+            let mut state = ListState::default();
+            state.select(Some(*selected));
+            f.render_stateful_widget(list, popup, &mut state);
+        }
+        Modal::Detail { title, lines, scroll } => {
+            let popup = centered_rect(86, 82, area);
+            f.render_widget(Clear, popup);
+            let slice: Vec<Line> = lines
+                .iter()
+                .skip(*scroll)
+                .map(|l| Line::from(format!(" {}", l)))
+                .collect();
+            f.render_widget(
+                Paragraph::new(slice).block(
+                    Block::default()
+                        .title(format!(" {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter 닫기) ", title))
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                ),
+                popup,
+            );
+        }
+    }
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(r);
+
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(popup_layout[1])[1]
+}

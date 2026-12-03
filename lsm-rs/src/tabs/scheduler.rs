@@ -1,0 +1,471 @@
+// [9] 스케줄러 관리(Crontab & launchd/systemd Timers) 탭 모듈
+use std::path::Path;
+
+use ratatui::layout::{Constraint, Direction, Layout, Rect};
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
+use ratatui::Frame;
+
+use crate::sys::{current_user, fit_width, is_macos, run_cmd, run_shell, shell_quote};
+use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SchedMode {
+    Cron,
+    Timers,
+}
+
+#[derive(Debug, Clone)]
+pub struct SchedItem {
+    pub key_kind: String, // "user", "system", "crond", or timer unit / label
+    pub key_val: String,  // raw line or activates / plist path
+    pub col1: String,
+    pub col2: String,
+    pub col3: String,
+    pub col4: String,
+}
+
+pub struct SchedulerTab {
+    pub cursor: usize,
+    pub mode: SchedMode,
+    pub loaded: bool,
+    pub items: Vec<SchedItem>,
+}
+
+impl Default for SchedulerTab {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SchedulerTab {
+    pub fn new() -> Self {
+        Self {
+            cursor: 0,
+            mode: SchedMode::Cron,
+            loaded: false,
+            items: Vec::new(),
+        }
+    }
+
+    pub fn load(&mut self, force: bool) {
+        if self.loaded && !force {
+            clamp_cursor(&mut self.cursor, self.items.len());
+            return;
+        }
+        self.items.clear();
+        let user = current_user();
+
+        match self.mode {
+            SchedMode::Cron => {
+                if let Some(txt) = run_cmd("crontab", &["-l"]) {
+                    for line in txt.lines() {
+                        if let Some((sched, cmd)) = parse_user_cron_line(line) {
+                            self.items.push(SchedItem {
+                                key_kind: "user".to_string(),
+                                key_val: line.trim().to_string(),
+                                col1: format!("사용자({})", user),
+                                col2: sched,
+                                col3: cmd,
+                                col4: String::new(),
+                            });
+                        }
+                    }
+                }
+                if let Ok(sys_cron) = std::fs::read_to_string("/etc/crontab") {
+                    for line in sys_cron.lines() {
+                        if let Some((usr, sched, cmd)) = parse_system_cron_line(line) {
+                            self.items.push(SchedItem {
+                                key_kind: "system".to_string(),
+                                key_val: cmd.clone(),
+                                col1: format!("시스템({})", usr),
+                                col2: sched,
+                                col3: cmd,
+                                col4: String::new(),
+                            });
+                        }
+                    }
+                }
+                if let Ok(entries) = std::fs::read_dir("/etc/cron.d") {
+                    for e in entries.flatten() {
+                        let p = e.path();
+                        if p.is_file() && p.file_name().and_then(|n| n.to_str()) != Some(".placeholder") {
+                            if let Ok(txt) = std::fs::read_to_string(&p) {
+                                for line in txt.lines() {
+                                    if let Some((usr, sched, cmd)) = parse_system_cron_line(line) {
+                                        self.items.push(SchedItem {
+                                            key_kind: "crond".to_string(),
+                                            key_val: cmd.clone(),
+                                            col1: format!("cron.d({})", usr),
+                                            col2: sched,
+                                            col3: cmd,
+                                            col4: String::new(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            SchedMode::Timers => {
+                if is_macos() {
+                    let home = std::env::var("HOME").unwrap_or_default();
+                    let dirs = [
+                        format!("{}/Library/LaunchAgents", home),
+                        "/Library/LaunchAgents".to_string(),
+                        "/Library/LaunchDaemons".to_string(),
+                    ];
+                    for d in dirs {
+                        if let Ok(entries) = std::fs::read_dir(&d) {
+                            for e in entries.flatten() {
+                                let p = e.path();
+                                if p.extension().and_then(|x| x.to_str()) == Some("plist") {
+                                    let label = p
+                                        .file_stem()
+                                        .and_then(|x| x.to_str())
+                                        .unwrap_or("")
+                                        .to_string();
+                                    let active = run_cmd("launchctl", &["list", &label])
+                                        .map(|s| !s.trim().is_empty())
+                                        .unwrap_or(false);
+                                    self.items.push(SchedItem {
+                                        key_kind: label.clone(),
+                                        key_val: p.to_string_lossy().to_string(),
+                                        col1: label,
+                                        col2: p.to_string_lossy().to_string(),
+                                        col3: if active { "실행/로드됨" } else { "비활성" }.to_string(),
+                                        col4: "launchd".to_string(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                } else if let Some(txt) = run_shell(
+                    "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"비활성(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'",
+                ) {
+                    for line in txt.lines() {
+                        let cols: Vec<&str> = line.splitn(3, '|').collect();
+                        if cols.len() == 3 {
+                            self.items.push(SchedItem {
+                                key_kind: cols[0].to_string(),
+                                key_val: cols[1].to_string(),
+                                col1: cols[0].to_string(),
+                                col2: cols[2].to_string(),
+                                col3: "-".to_string(),
+                                col4: cols[1].to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        self.loaded = true;
+        clamp_cursor(&mut self.cursor, self.items.len());
+    }
+
+    pub fn handle_key(&mut self, key: TabNavKey) -> PendingAction {
+        let total = self.items.len();
+        if move_cursor(&mut self.cursor, total, key) {
+            return PendingAction::None;
+        }
+        let target = self.items.get(self.cursor).cloned();
+
+        match key {
+            TabNavKey::Char('r') | TabNavKey::Char('R') => {
+                self.loaded = false;
+                PendingAction::Status("스케줄 목록을 새로고침했습니다.".to_string())
+            }
+            TabNavKey::Char('v') => {
+                self.mode = match self.mode {
+                    SchedMode::Cron => SchedMode::Timers,
+                    SchedMode::Timers => SchedMode::Cron,
+                };
+                self.cursor = 0;
+                self.loaded = false;
+                PendingAction::Status("스케줄 조회 모드를 전환했습니다.".to_string())
+            }
+            TabNavKey::Char('a') if self.mode == SchedMode::Cron => PendingAction::NeedInput {
+                title: "크론 주기 입력 (예: '0 3 * * *' 또는 '@reboot')".to_string(),
+                initial: "0 3 * * *".to_string(),
+                kind: DialogKind::SchedCronSchedule,
+            },
+            TabNavKey::Char('x') => {
+                if let Some(t) = target {
+                    if self.mode == SchedMode::Cron {
+                        if t.key_kind == "user" {
+                            PendingAction::NeedConfirm {
+                                message: format!("사용자 크론 작업('{}')을 삭제하시겠습니까?", t.key_val),
+                                kind: DialogKind::SchedCronDelete(t.key_val),
+                            }
+                        } else {
+                            PendingAction::Status("시스템 크론(/etc/crontab, /etc/cron.d)은 관리자 편집기에서 수정하세요.".to_string())
+                        }
+                    } else if !is_macos() {
+                        PendingAction::NeedConfirm {
+                            message: format!("'{}' 타이머를 중지(stop)하시겠습니까?", t.key_kind),
+                            kind: DialogKind::SchedTimerStop(t.key_kind),
+                        }
+                    } else {
+                        PendingAction::None
+                    }
+                } else {
+                    PendingAction::None
+                }
+            }
+            TabNavKey::Char('s') if self.mode == SchedMode::Timers && !is_macos() => {
+                target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
+                    message: format!("'{}' 타이머를 시작(start)하시겠습니까?", t.key_kind),
+                    kind: DialogKind::SchedTimerStart(t.key_kind),
+                })
+            }
+            TabNavKey::Char('e') if self.mode == SchedMode::Timers && !is_macos() => {
+                if let Some(t) = target {
+                    let is_en = run_cmd("systemctl", &["is-enabled", &t.key_kind])
+                        .map(|s| s.trim() == "enabled")
+                        .unwrap_or(false);
+                    let verb = if is_en { "비활성화" } else { "활성화" };
+                    PendingAction::NeedConfirm {
+                        message: format!("'{}' 타이머를 {}하시겠습니까?", t.key_kind, verb),
+                        kind: DialogKind::SchedTimerToggleEnable(t.key_kind, is_en),
+                    }
+                } else {
+                    PendingAction::None
+                }
+            }
+            TabNavKey::Char('t') => {
+                if let Some(t) = target {
+                    if self.mode == SchedMode::Cron {
+                        PendingAction::NeedConfirm {
+                            message: format!("선택한 명령어('{}')를 지금 즉시 테스트 실행하시겠습니까?", t.col3),
+                            kind: DialogKind::SchedCronTest(t.col3),
+                        }
+                    } else if !is_macos() && t.key_val != "-" && !t.key_val.is_empty() {
+                        PendingAction::NeedConfirm {
+                            message: format!("타이머 대상 서비스('{}')를 지금 즉시 실행하시겠습니까?", t.key_val),
+                            kind: DialogKind::SchedTimerTrigger(t.key_val),
+                        }
+                    } else {
+                        PendingAction::None
+                    }
+                } else {
+                    PendingAction::None
+                }
+            }
+            TabNavKey::Char('E') if self.mode == SchedMode::Cron => PendingAction::RunExternal {
+                script: "crontab -e".to_string(),
+                privileged: false,
+                reload_active_tab: true,
+                status_after: Some("crontab 편집을 마쳤습니다.".to_string()),
+            },
+            TabNavKey::Enter | TabNavKey::Char('i') => {
+                if let Some(t) = target {
+                    let content = if self.mode == SchedMode::Cron {
+                        format!(
+                            "소유자/구분 : {}\n실행 주기   : {}\n실행 명령어 : {}\n",
+                            t.col1, t.col2, t.col3
+                        )
+                    } else if is_macos() && Path::new(&t.key_val).exists() {
+                        std::fs::read_to_string(&t.key_val)
+                            .unwrap_or_else(|_| format!("파일을 읽을 수 없습니다: {}", t.key_val))
+                    } else {
+                        let qk = shell_quote(&t.key_kind);
+                        let qv = shell_quote(&t.key_val);
+                        run_shell(&format!(
+                            "systemctl status {} --no-pager 2>&1; echo ''; journalctl -u {} --no-pager -n 20 2>&1",
+                            qk, qv
+                        ))
+                        .unwrap_or_default()
+                    };
+                    PendingAction::ShowDetail {
+                        title: format!("스케줄 상세: {}", t.col1),
+                        content,
+                    }
+                } else {
+                    PendingAction::None
+                }
+            }
+            _ => PendingAction::None,
+        }
+    }
+
+    pub fn render(&mut self, f: &mut Frame, area: Rect) -> Option<Rect> {
+        self.load(false);
+        let chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([Constraint::Length(3), Constraint::Min(5)])
+            .split(area);
+
+        let mode_str = match self.mode {
+            SchedMode::Cron => format!("[Crontab 스케줄 모드 ({}개)] (v: 타이머/launchd 보기)", self.items.len()),
+            SchedMode::Timers => {
+                if is_macos() {
+                    format!("[macOS launchd plist 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                } else {
+                    format!("[systemd Timers 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                }
+            }
+        };
+        f.render_widget(
+            Paragraph::new(Line::from(vec![
+                Span::styled(" 조회 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::raw(mode_str),
+            ]))
+            .block(
+                Block::default()
+                    .title(" 스케줄러 및 자동화 작업 관리 (Scheduler) ")
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::DarkGray)),
+            ),
+            chunks[0],
+        );
+
+        let (headers, widths) = match self.mode {
+            SchedMode::Cron => (
+                vec!["구분(OWNER)", "실행 주기(SCHEDULE)", "실행 명령어(COMMAND)"],
+                vec![Constraint::Length(20), Constraint::Length(22), Constraint::Min(20)],
+            ),
+            SchedMode::Timers => (
+                vec!["타이머/라벨", "경로 / 다음 실행", "상태 / 마지막", "구분/대상"],
+                vec![
+                    Constraint::Length(34),
+                    Constraint::Length(34),
+                    Constraint::Length(14),
+                    Constraint::Min(12),
+                ],
+            ),
+        };
+
+        let rows: Vec<Row> = self
+            .items
+            .iter()
+            .map(|item| {
+                if self.mode == SchedMode::Cron {
+                    Row::new(vec![
+                        ratatui::widgets::Cell::from(fit_width(&item.col1, 20)).style(Style::default().fg(Color::Green)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col2, 22)).style(Style::default().fg(Color::Yellow)),
+                        ratatui::widgets::Cell::from(item.col3.clone()),
+                    ])
+                } else {
+                    Row::new(vec![
+                        ratatui::widgets::Cell::from(fit_width(&item.col1, 34)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col2, 34)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col3, 14)),
+                        ratatui::widgets::Cell::from(item.col4.clone()),
+                    ])
+                }
+            })
+            .collect();
+
+        let table = Table::new(rows, widths)
+            .header(Row::new(headers).style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::DarkGray)),
+            )
+            .row_highlight_style(
+                Style::default()
+                    .bg(Color::Rgb(25, 65, 110))
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+            )
+            .highlight_symbol("▶ ");
+
+        let mut state = TableState::default();
+        if !self.items.is_empty() {
+            state.select(Some(self.cursor));
+        }
+        f.render_stateful_widget(table, chunks[1], &mut state);
+
+        Some(Rect {
+            x: chunks[1].x + 1,
+            y: chunks[1].y + 2,
+            width: chunks[1].width.saturating_sub(2),
+            height: chunks[1].height.saturating_sub(3),
+        })
+    }
+
+    pub fn snapshot_lines(&mut self) -> Vec<String> {
+        self.load(true);
+        let mut out = vec![format!("━━ [9] 스케줄러 현황 (총 {}개) ━━", self.items.len())];
+        for item in &self.items {
+            out.push(format!("  • {:<18} {:<18} {}", item.col1, item.col2, item.col3));
+        }
+        out
+    }
+}
+
+pub fn parse_user_cron_line(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    if let Some((lhs, _)) = trimmed.split_once('=') {
+        if !lhs.contains(char::is_whitespace) && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return None;
+        }
+    }
+    if trimmed.starts_with('@') {
+        let mut cols = trimmed.splitn(2, char::is_whitespace);
+        let sched = cols.next()?.to_string();
+        let cmd = cols.next()?.trim().to_string();
+        if cmd.is_empty() {
+            return None;
+        }
+        return Some((sched, cmd));
+    }
+    let cols: Vec<&str> = trimmed.split_whitespace().collect();
+    if cols.len() < 6 {
+        return None;
+    }
+    Some((cols[..5].join(" "), cols[5..].join(" ")))
+}
+
+pub fn parse_system_cron_line(line: &str) -> Option<(String, String, String)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return None;
+    }
+    if trimmed.starts_with('@') {
+        let cols: Vec<&str> = trimmed.split_whitespace().collect();
+        if cols.len() < 3 {
+            return None;
+        }
+        return Some((cols[1].to_string(), cols[0].to_string(), cols[2..].join(" ")));
+    }
+    let cols: Vec<&str> = trimmed.split_whitespace().collect();
+    if cols.len() < 7 {
+        return None;
+    }
+    Some((cols[5].to_string(), cols[..5].join(" "), cols[6..].join(" ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cron_parsers() {
+        assert_eq!(parse_user_cron_line("# comment"), None);
+        assert_eq!(parse_user_cron_line("PATH=/usr/bin"), None);
+        assert_eq!(
+            parse_user_cron_line("0 3 * * * /usr/local/bin/backup.sh --full"),
+            Some(("0 3 * * *".to_string(), "/usr/local/bin/backup.sh --full".to_string()))
+        );
+        assert_eq!(
+            parse_user_cron_line("@reboot /usr/bin/init-job"),
+            Some(("@reboot".to_string(), "/usr/bin/init-job".to_string()))
+        );
+        assert_eq!(
+            parse_system_cron_line("15 * * * * root run-parts /etc/cron.hourly"),
+            Some((
+                "root".to_string(),
+                "15 * * * *".to_string(),
+                "run-parts /etc/cron.hourly".to_string()
+            ))
+        );
+    }
+}
