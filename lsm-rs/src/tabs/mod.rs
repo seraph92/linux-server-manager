@@ -78,9 +78,9 @@ impl Tab {
     pub const fn label(self) -> &'static str {
         match self {
             Tab::Overview => "1:요약",
-            Tab::Services => "2:서비스/프로세스",
+            Tab::Services => "2:서비스",
             Tab::Logs => "3:로그",
-            Tab::Network => "4:방화벽/포트",
+            Tab::Network => "4:네트워크",
             Tab::Docker => "5:도커",
             Tab::Packages => "6:패키지",
             Tab::Security => "7:보안",
@@ -251,5 +251,16 @@ mod tests {
         for t in Tab::ALL {
             assert_eq!(Tab::from_digit(t.digit()), Some(t));
         }
+    }
+
+    #[test]
+    fn test_all_tab_labels_fit_in_100_cols() {
+        use unicode_width::UnicodeWidthStr;
+        let compact_total: usize = Tab::ALL.iter().map(|t| t.label().width() + 1).sum();
+        assert!(
+            compact_total <= 100,
+            "10개 탭 라벨 폭({})이 100칼럼을 초과함",
+            compact_total
+        );
     }
 }

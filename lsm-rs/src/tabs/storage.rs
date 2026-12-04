@@ -1,5 +1,6 @@
 // [8] 스토리지 심층 분석, 대용량 파일 탐색 및 캐시/저널 용량 정리 탭 모듈
 use std::path::Path;
+use std::sync::mpsc::{self, Receiver};
 
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -25,11 +26,23 @@ pub struct StorageItem {
     pub path: String,
 }
 
+#[derive(Debug, Clone)]
+pub struct StorageLoadResult {
+    pub generation: u64,
+    pub journal_size: String,
+    pub cache_size: String,
+    pub items: Vec<StorageItem>,
+}
+
 pub struct StorageTab {
     pub cursor: usize,
     pub mode: StorageMode,
     pub path: String,
     pub loaded: bool,
+    pub loading: bool,
+    pub generation: u64,
+    pub spinner_tick: usize,
+    rx: Option<Receiver<StorageLoadResult>>,
     pub journal_size: String,
     pub cache_size: String,
     pub partitions: Vec<String>,
@@ -54,114 +67,106 @@ impl StorageTab {
             mode: StorageMode::Dirs,
             path: default_path,
             loaded: false,
+            loading: false,
+            generation: 0,
+            spinner_tick: 0,
+            rx: None,
             journal_size: "확인 중".to_string(),
-            cache_size: "0 KB".to_string(),
+            cache_size: "확인 중".to_string(),
             partitions: Vec::new(),
             items: Vec::new(),
         }
     }
 
-    pub fn load(&mut self, sudo: &mut SudoManager, force: bool) {
-        if self.loaded && !force {
-            clamp_cursor(&mut self.cursor, self.items.len());
-            return;
-        }
-        self.items.clear();
+    /// 기존 캐시 및 진행 중인 백그라운드 로딩 결과를 무효화
+    pub fn invalidate(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.loaded = false;
+        self.loading = false;
+        self.rx = None;
+    }
 
-        if is_macos() {
-            self.journal_size = run_shell("du -sh \"$HOME/Library/Logs\" 2>/dev/null | awk '{print $1}'")
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "N/A".to_string());
-            self.cache_size = run_shell("du -sh \"$HOME/Library/Caches\" 2>/dev/null | awk '{print $1}'")
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "N/A".to_string());
-        } else {
-            self.journal_size = run_shell("journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\\1/'")
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "N/A".to_string());
-            self.cache_size = run_shell("du -sh /var/cache/apt/archives 2>/dev/null | awk '{print $1}'")
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "0 KB".to_string());
-        }
-
-        // 파티션 요약
+    /// 빠른 파티션 요약(df)만 즉시 로드
+    fn load_partitions(&mut self) {
         let df_script = if is_macos() {
             "df -h -l 2>/dev/null | grep -vE 'devfs|map ' | awk 'NR>1 {print $1, $2, $3, $4, $5, $NF}' | head -n 3"
         } else {
             "df -hP -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print $1, $2, $3, $4, $5, $NF}' | head -n 3"
         };
         self.partitions = run_shell(df_script)
-            .map(|s| s.lines().map(|l| l.to_string()).collect())
+            .map(|s| s.lines().filter_map(format_partition_line).collect())
             .unwrap_or_default();
+    }
 
-        let q_path = shell_quote(&self.path);
-        match self.mode {
-            StorageMode::Dirs => {
-                let flag = if is_macos() { "-d 1" } else { "--max-depth=1" };
-                let script = format!("du -xh {} {} 2>/dev/null | sort -hr | head -n 60", flag, q_path);
-                let out = if sudo.has_access() {
-                    sudo.run_privileged_sh(&script)
-                        .ok()
-                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                } else {
-                    run_shell(&script)
-                };
-                if let Some(txt) = out {
-                    for line in txt.lines() {
-                        if let Some((sz, p)) = line.split_once('\t') {
-                            let kind = if Path::new(p).is_file() { "FILE" } else { "DIR" };
-                            self.items.push(StorageItem {
-                                size: sz.trim().to_string(),
-                                kind: kind.to_string(),
-                                mtime: "-".to_string(),
-                                path: p.trim().to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-            StorageMode::Files => {
-                let script = if is_macos() {
-                    format!(
-                        "find {} -xdev -type f -size +20M -exec stat -f \"%z|%Sm|%N\" -t \"%Y-%m-%d\" {{}} + 2>/dev/null | sort -t'|' -k1 -nr | head -n 60",
-                        q_path
-                    )
-                } else {
-                    format!(
-                        "find {} -xdev -type f -size +20M -printf '%s|%TY-%Tm-%Td|%p\\n' 2>/dev/null | sort -t'|' -k1 -nr | head -n 60",
-                        q_path
-                    )
-                };
-                let out = if sudo.has_access() {
-                    sudo.run_privileged_sh(&script)
-                        .ok()
-                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
-                } else {
-                    run_shell(&script)
-                };
-                if let Some(txt) = out {
-                    for line in txt.lines() {
-                        let cols: Vec<&str> = line.splitn(3, '|').collect();
-                        if cols.len() == 3 {
-                            let bytes = cols[0].trim().parse::<u64>().unwrap_or(0);
-                            self.items.push(StorageItem {
-                                size: format_bytes(bytes),
-                                kind: "FILE".to_string(),
-                                mtime: cols[1].trim().to_string(),
-                                path: cols[2].trim().to_string(),
-                            });
-                        }
-                    }
-                }
+    /// UI 스레드를 블로킹하지 않고 백그라운드 스레드에서 스토리지 용량 분석 시작
+    pub fn start_async_load(&mut self, force: bool) {
+        if (self.loaded && !force) || (self.loading && !force) {
+            clamp_cursor(&mut self.cursor, self.items.len());
+            return;
+        }
+        if force {
+            self.generation = self.generation.wrapping_add(1);
+        }
+        self.loaded = false;
+        self.loading = true;
+        self.items.clear();
+        self.journal_size = "분석 중...".to_string();
+        self.cache_size = "분석 중...".to_string();
+        self.load_partitions();
+
+        let generation = self.generation;
+        let path = self.path.clone();
+        let mode = self.mode;
+        let (tx, rx) = mpsc::channel();
+        self.rx = Some(rx);
+
+        std::thread::spawn(move || {
+            let can_sudo_nopass = std::process::Command::new("sudo")
+                .args(["-n", "true"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            let res = collect_storage_data(generation, &path, mode, can_sudo_nopass, None);
+            let _ = tx.send(res);
+        });
+    }
+
+    /// 백그라운드 스레드 완료 여부 폴링
+    pub fn poll_async(&mut self) {
+        if self.loading {
+            self.spinner_tick = self.spinner_tick.wrapping_add(1);
+        }
+        if let Some(rx) = &self.rx {
+            if let Ok(res) = rx.try_recv() {
+                self.apply_result(res);
             }
         }
+    }
 
+    /// 수신한 결과를 generation 검사 후 반영 (테스트 가능하도록 분리)
+    pub fn apply_result(&mut self, res: StorageLoadResult) {
+        if res.generation != self.generation {
+            return;
+        }
+        self.journal_size = res.journal_size;
+        self.cache_size = res.cache_size;
+        self.items = res.items;
+        self.loading = false;
         self.loaded = true;
+        self.rx = None;
         clamp_cursor(&mut self.cursor, self.items.len());
+    }
+
+    /// CLI 스냅샷 전용 동기 로드
+    pub fn load_sync(&mut self, sudo: &mut SudoManager) {
+        self.invalidate();
+        self.load_partitions();
+        let can_sudo = sudo.has_access();
+        let res = collect_storage_data(self.generation, &self.path, self.mode, can_sudo, Some(sudo));
+        self.apply_result(res);
     }
 
     pub fn handle_key(&mut self, key: TabNavKey) -> PendingAction {
@@ -173,8 +178,9 @@ impl StorageTab {
 
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
-                self.loaded = false;
-                PendingAction::Status("스토리지 분석 데이터를 새로고침했습니다.".to_string())
+                self.invalidate();
+                self.start_async_load(true);
+                PendingAction::Status("스토리지 분석 데이터를 백그라운드에서 새로고침합니다.".to_string())
             }
             TabNavKey::Char('v') => {
                 self.mode = match self.mode {
@@ -182,7 +188,8 @@ impl StorageTab {
                     StorageMode::Files => StorageMode::Dirs,
                 };
                 self.cursor = 0;
-                self.loaded = false;
+                self.invalidate();
+                self.start_async_load(true);
                 PendingAction::Status("스토리지 분석 모드를 전환했습니다.".to_string())
             }
             TabNavKey::Char('p') => PendingAction::NeedInput {
@@ -195,7 +202,8 @@ impl StorageTab {
                     if Path::new(&t).is_dir() && t != self.path {
                         self.path = t.clone();
                         self.cursor = 0;
-                        self.loaded = false;
+                        self.invalidate();
+                        self.start_async_load(true);
                         PendingAction::Status(format!("'{}' 하위 디렉터리로 이동했습니다.", t))
                     } else {
                         let qt = shell_quote(&t);
@@ -216,7 +224,8 @@ impl StorageTab {
                     if !p_str.is_empty() {
                         self.path = p_str.clone();
                         self.cursor = 0;
-                        self.loaded = false;
+                        self.invalidate();
+                        self.start_async_load(true);
                         return PendingAction::Status(format!("상위 디렉터리('{}')로 이동했습니다.", p_str));
                     }
                 }
@@ -268,8 +277,12 @@ impl StorageTab {
         }
     }
 
-    pub fn render(&mut self, f: &mut Frame, area: Rect, sudo: &mut SudoManager) -> Option<Rect> {
-        self.load(sudo, false);
+    pub fn render(&mut self, f: &mut Frame, area: Rect, _sudo: &mut SudoManager) -> Option<Rect> {
+        self.poll_async();
+        if !self.loaded && !self.loading {
+            self.start_async_load(false);
+        }
+
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
@@ -320,6 +333,32 @@ impl StorageTab {
             chunks[1],
         );
 
+        if self.loading {
+            const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+            let spin = SPINNER[self.spinner_tick % SPINNER.len()];
+            let loading_msg = Paragraph::new(vec![
+                Line::from(""),
+                Line::from(vec![
+                    Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        format!("'{}' 경로의 스토리지 용량을 백그라운드에서 분석하고 있습니다...", self.path),
+                        Style::default().fg(Color::Yellow),
+                    ),
+                ]),
+                Line::from(Span::styled(
+                    "   (분석 중에도 다른 탭 이동, [p] 경로 변경, [q] 종료가 즉시 가능합니다)",
+                    Style::default().fg(Color::DarkGray),
+                )),
+            ])
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::DarkGray)),
+            );
+            f.render_widget(loading_msg, chunks[2]);
+            return None;
+        }
+
         let rows: Vec<Row> = self
             .items
             .iter()
@@ -332,9 +371,9 @@ impl StorageTab {
                     Color::White
                 };
                 Row::new(vec![
-                    ratatui::widgets::Cell::from(fit_width(&item.size, 12)).style(Style::default().fg(sz_col)),
+                    ratatui::widgets::Cell::from(fit_width(&item.size, 11)).style(Style::default().fg(sz_col)),
                     ratatui::widgets::Cell::from(fit_width(&item.kind, 6)).style(Style::default().fg(Color::Cyan)),
-                    ratatui::widgets::Cell::from(fit_width(&item.mtime, 12)),
+                    ratatui::widgets::Cell::from(fit_width(&item.mtime, 11)),
                     ratatui::widgets::Cell::from(item.path.clone()),
                 ])
             })
@@ -381,7 +420,7 @@ impl StorageTab {
     }
 
     pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
-        self.load(sudo, true);
+        self.load_sync(sudo);
         let mut out = vec![
             format!("━━ [8] 스토리지 분석 (경로: {}) ━━", self.path),
             format!("로그 점유: {} | 캐시 점유: {}", self.journal_size, self.cache_size),
@@ -390,5 +429,192 @@ impl StorageTab {
             out.push(format!("  • {:>10}  [{:<4}]  {}", item.size, item.kind, item.path));
         }
         out
+    }
+}
+
+fn collect_storage_data(
+    generation: u64,
+    path: &str,
+    mode: StorageMode,
+    use_sudo: bool,
+    mut sudo_opt: Option<&mut SudoManager>,
+) -> StorageLoadResult {
+    let (journal_size, cache_size) = if is_macos() {
+        let j = run_shell("du -sh \"$HOME/Library/Logs\" 2>/dev/null | awk '{print $1}'")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "N/A".to_string());
+        let c = run_shell("du -sh \"$HOME/Library/Caches\" 2>/dev/null | awk '{print $1}'")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "N/A".to_string());
+        (j, c)
+    } else {
+        let j = run_shell("journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\\1/'")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "N/A".to_string());
+        let c = run_shell("du -sh /var/cache/apt/archives 2>/dev/null | awk '{print $1}'")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "0 KB".to_string());
+        (j, c)
+    };
+
+    let q_path = shell_quote(path);
+    let mut items = Vec::new();
+    match mode {
+        StorageMode::Dirs => {
+            let flag = if is_macos() { "-d 1" } else { "--max-depth=1" };
+            let script = format!("du -xh {} {} 2>/dev/null | sort -hr | head -n 60", flag, q_path);
+            let out = if let Some(ref mut s) = sudo_opt {
+                if use_sudo {
+                    s.run_privileged_sh(&script)
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                } else {
+                    run_shell(&script)
+                }
+            } else if use_sudo {
+                run_shell(&format!("sudo -n bash -c {}", shell_quote(&script)))
+            } else {
+                run_shell(&script)
+            };
+            if let Some(txt) = out {
+                for line in txt.lines() {
+                    if let Some((sz, p)) = line.split_once('\t') {
+                        let kind = if Path::new(p).is_file() { "FILE" } else { "DIR" };
+                        items.push(StorageItem {
+                            size: sz.trim().to_string(),
+                            kind: kind.to_string(),
+                            mtime: "-".to_string(),
+                            path: p.trim().to_string(),
+                        });
+                    }
+                }
+            }
+        }
+        StorageMode::Files => {
+            let script = if is_macos() {
+                format!(
+                    "find {} -xdev -type f -size +20M -exec stat -f \"%z|%Sm|%N\" -t \"%Y-%m-%d\" {{}} + 2>/dev/null | sort -t'|' -k1 -nr | head -n 60",
+                    q_path
+                )
+            } else {
+                format!(
+                    "find {} -xdev -type f -size +20M -printf '%s|%TY-%Tm-%Td|%p\\n' 2>/dev/null | sort -t'|' -k1 -nr | head -n 60",
+                    q_path
+                )
+            };
+            let out = if let Some(ref mut s) = sudo_opt {
+                if use_sudo {
+                    s.run_privileged_sh(&script)
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
+                } else {
+                    run_shell(&script)
+                }
+            } else if use_sudo {
+                run_shell(&format!("sudo -n bash -c {}", shell_quote(&script)))
+            } else {
+                run_shell(&script)
+            };
+            if let Some(txt) = out {
+                for line in txt.lines() {
+                    let cols: Vec<&str> = line.splitn(3, '|').collect();
+                    if cols.len() == 3 {
+                        let bytes = cols[0].trim().parse::<u64>().unwrap_or(0);
+                        items.push(StorageItem {
+                            size: format_bytes(bytes),
+                            kind: "FILE".to_string(),
+                            mtime: cols[1].trim().to_string(),
+                            path: cols[2].trim().to_string(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    StorageLoadResult {
+        generation,
+        journal_size,
+        cache_size,
+        items,
+    }
+}
+
+/// `df` 출력 한 줄을 정렬된 파티션 요약 문자열로 포맷
+pub fn format_partition_line(line: &str) -> Option<String> {
+    let cols: Vec<&str> = line.split_whitespace().collect();
+    if cols.len() < 6 {
+        return None;
+    }
+    let fs = cols[0];
+    let size = cols[1];
+    let used = cols[2];
+    let avail = cols[3];
+    let pct = cols[4];
+    let mount = cols[5..].join(" ");
+    Some(format!(
+        "{}  {:>6} / {:<6} (여유 {:>6}, 사용률 {:>4})  [{}]",
+        fit_width(&mount, 22),
+        used,
+        size,
+        avail,
+        pct,
+        fs
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_storage_invalidate_ignores_stale_async_result() {
+        let mut tab = StorageTab::new();
+        tab.loading = true;
+        let stale_gen = tab.generation;
+        tab.invalidate();
+        assert_ne!(tab.generation, stale_gen);
+
+        // 이전 generation 결과는 무시되어야 함
+        tab.apply_result(StorageLoadResult {
+            generation: stale_gen,
+            journal_size: "1G".to_string(),
+            cache_size: "2G".to_string(),
+            items: vec![StorageItem {
+                size: "1G".to_string(),
+                kind: "DIR".to_string(),
+                mtime: "-".to_string(),
+                path: "/tmp".to_string(),
+            }],
+        });
+        assert!(!tab.loaded);
+        assert!(tab.items.is_empty());
+
+        // 현재 generation 결과는 정상 반영되어야 함
+        tab.apply_result(StorageLoadResult {
+            generation: tab.generation,
+            journal_size: "500M".to_string(),
+            cache_size: "1G".to_string(),
+            items: vec![StorageItem {
+                size: "500M".to_string(),
+                kind: "DIR".to_string(),
+                mtime: "-".to_string(),
+                path: "/var".to_string(),
+            }],
+        });
+        assert!(tab.loaded);
+        assert_eq!(tab.items.len(), 1);
+    }
+
+    #[test]
+    fn test_format_partition_line_alignment() {
+        let formatted = format_partition_line("/dev/disk3s1s1 460Gi 382Gi 75Gi 84% /").unwrap();
+        assert!(formatted.contains("382Gi / 460Gi"));
+        assert!(formatted.contains("84%"));
+        assert!(formatted.contains("[/dev/disk3s1s1]"));
     }
 }

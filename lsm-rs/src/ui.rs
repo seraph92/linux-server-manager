@@ -109,8 +109,19 @@ fn draw_tab_bar(f: &mut Frame, area: Rect, app: &mut App) {
     let mut spans = Vec::new();
     let mut cur_x = area.x;
 
+    // 좁은 터미널에서도 10개 탭이 모두 보이도록 패딩을 반응형으로 조절
+    let padded_total: u16 = Tab::ALL
+        .iter()
+        .map(|t| format!(" {} ", t.label()).width() as u16 + 1)
+        .sum();
+    let use_compact = padded_total > area.width;
+
     for tab in Tab::ALL {
-        let lbl = format!(" {} ", tab.label());
+        let lbl = if use_compact {
+            tab.label().to_string()
+        } else {
+            format!(" {} ", tab.label())
+        };
         let w = lbl.width() as u16;
         if cur_x.saturating_sub(area.x) + w > area.width {
             break;

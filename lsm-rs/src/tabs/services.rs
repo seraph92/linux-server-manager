@@ -29,6 +29,7 @@ pub struct SvcEntry {
     pub col3: String,
     pub col4: String,
     pub col5: String,
+    pub col6: String,
 }
 
 pub struct ServicesTab {
@@ -92,6 +93,7 @@ impl ServicesTab {
                                 col3: active,
                                 col4: sub,
                                 col5: format!("Exit:{}", exit_code),
+                                col6: String::new(),
                             });
                         }
                     }
@@ -120,6 +122,7 @@ impl ServicesTab {
                             col3: active.to_string(),
                             col4: sub.to_string(),
                             col5: desc.to_string(),
+                            col6: String::new(),
                         });
                     }
                 }
@@ -138,31 +141,11 @@ impl ServicesTab {
                 };
                 if let Some(out) = run_shell(script) {
                     for line in out.lines() {
-                        let trimmed = line.trim();
-                        if trimmed.is_empty() {
-                            continue;
+                        if let Some(entry) = parse_ps_process_line(line) {
+                            if contains_ci(&format!("{} {} {}", entry.col1, entry.col2, entry.col6), &self.filter) {
+                                self.items.push(entry);
+                            }
                         }
-                        let cols: Vec<&str> = trimmed.split_whitespace().collect();
-                        if cols.len() < 6 {
-                            continue;
-                        }
-                        let pid = cols[0];
-                        let user = cols[1];
-                        let cpu = cols[2];
-                        let mem = cols[3];
-                        let stat = cols[4];
-                        let comm = cols[5..].join(" ");
-                        if !contains_ci(&format!("{} {} {}", pid, user, comm), &self.filter) {
-                            continue;
-                        }
-                        self.items.push(SvcEntry {
-                            key: pid.to_string(),
-                            col1: pid.to_string(),
-                            col2: user.to_string(),
-                            col3: format!("{}%", cpu),
-                            col4: format!("{}%", mem),
-                            col5: format!("{} │ {}", stat, comm),
-                        });
                     }
                 }
             }
@@ -357,12 +340,13 @@ impl ServicesTab {
                 ],
             ),
             SvcSubMode::Processes => (
-                vec!["PID", "USER", "CPU%", "MEM%", "STAT │ 명령어(COMMAND)"],
+                vec!["PID", "USER", "CPU%", "MEM%", "STAT", "명령어(COMMAND)"],
                 vec![
                     Constraint::Length(8),
-                    Constraint::Length(12),
+                    Constraint::Length(14),
                     Constraint::Length(8),
                     Constraint::Length(8),
+                    Constraint::Length(7),
                     Constraint::Min(20),
                 ],
             ),
@@ -378,18 +362,23 @@ impl ServicesTab {
                     "inactive" => Color::DarkGray,
                     _ => Color::White,
                 };
-                let c3_style = if self.submode == SvcSubMode::Services {
-                    Style::default().fg(st_color)
-                } else {
-                    Style::default().fg(Color::Yellow)
-                };
-                Row::new(vec![
-                    ratatui::widgets::Cell::from(fit_width(&item.col1, 33)),
-                    ratatui::widgets::Cell::from(fit_width(&item.col2, 12)),
-                    ratatui::widgets::Cell::from(item.col3.clone()).style(c3_style),
-                    ratatui::widgets::Cell::from(item.col4.clone()),
-                    ratatui::widgets::Cell::from(item.col5.clone()),
-                ])
+                match self.submode {
+                    SvcSubMode::Services => Row::new(vec![
+                        ratatui::widgets::Cell::from(fit_width(&item.col1, 33)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col2, 10)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col3, 10)).style(Style::default().fg(st_color)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col4, 14)),
+                        ratatui::widgets::Cell::from(item.col5.clone()),
+                    ]),
+                    SvcSubMode::Processes => Row::new(vec![
+                        ratatui::widgets::Cell::from(fit_width(&item.col1, 7)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col2, 13)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col3, 7)).style(Style::default().fg(Color::Yellow)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col4, 7)).style(Style::default().fg(Color::Cyan)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col5, 6)),
+                        ratatui::widgets::Cell::from(item.col6.clone()),
+                    ]),
+                }
             })
             .collect();
 
@@ -431,15 +420,64 @@ impl ServicesTab {
             self.items.len()
         )];
         for item in self.items.iter().take(40) {
-            out.push(format!(
-                "  • {:<32} {:<8} {:<10} {:<12} {}",
-                fit_width(&item.col1, 32),
-                item.col2,
-                item.col3,
-                item.col4,
-                item.col5
-            ));
+            if self.submode == SvcSubMode::Processes {
+                out.push(format!(
+                    "  • {:<8} {:<14} {:<8} {:<8} {:<7} {}",
+                    fit_width(&item.col1, 7),
+                    fit_width(&item.col2, 13),
+                    item.col3,
+                    item.col4,
+                    fit_width(&item.col5, 6),
+                    item.col6
+                ));
+            } else {
+                out.push(format!(
+                    "  • {:<32} {:<8} {:<10} {:<12} {}",
+                    fit_width(&item.col1, 32),
+                    item.col2,
+                    item.col3,
+                    item.col4,
+                    item.col5
+                ));
+            }
         }
         out
+    }
+}
+
+/// `ps` 출력 한 줄을 프로세스 `SvcEntry`로 파싱 (STAT과 명령어 칼럼 분리)
+pub fn parse_ps_process_line(line: &str) -> Option<SvcEntry> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let cols: Vec<&str> = trimmed.split_whitespace().collect();
+    if cols.len() < 6 {
+        return None;
+    }
+    Some(SvcEntry {
+        key: cols[0].to_string(),
+        col1: cols[0].to_string(),
+        col2: cols[1].to_string(),
+        col3: format!("{}%", cols[2]),
+        col4: format!("{}%", cols[3]),
+        col5: cols[4].to_string(),
+        col6: cols[5..].join(" "),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_ps_process_line_separates_stat_and_command() {
+        let entry = parse_ps_process_line("92469 beomkaklee 44.6 0.8 S Google Chrome Helper (Renderer)").unwrap();
+        assert_eq!(entry.col1, "92469");
+        assert_eq!(entry.col2, "beomkaklee");
+        assert_eq!(entry.col3, "44.6%");
+        assert_eq!(entry.col4, "0.8%");
+        assert_eq!(entry.col5, "S");
+        assert_eq!(entry.col6, "Google Chrome Helper (Renderer)");
     }
 }

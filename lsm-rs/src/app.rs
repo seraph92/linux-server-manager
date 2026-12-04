@@ -112,7 +112,7 @@ impl App {
             Tab::Docker => self.docker.loaded = false,
             Tab::Packages => self.packages.loaded = false,
             Tab::Security => self.security.loaded = false,
-            Tab::Storage => self.storage.loaded = false,
+            Tab::Storage => self.storage.invalidate(),
             Tab::Scheduler => self.scheduler.loaded = false,
             Tab::Hardware => self.hardware.loaded = false,
         }
@@ -128,6 +128,9 @@ impl App {
     }
 
     pub fn periodic_tick(&mut self) {
+        if self.modal.is_none() && self.active_tab == Tab::Storage {
+            self.storage.poll_async();
+        }
         if self.modal.is_none()
             && self.active_tab == Tab::Overview
             && self.last_overview_tick.elapsed() >= Duration::from_secs(2)
@@ -716,7 +719,7 @@ impl App {
                 if std::path::Path::new(&trimmed).is_dir() {
                     self.storage.path = trimmed.clone();
                     self.storage.cursor = 0;
-                    self.storage.loaded = false;
+                    self.storage.invalidate();
                     PendingAction::Status(format!("탐색 경로 변경: {}", trimmed))
                 } else {
                     PendingAction::Status(format!("유효한 디렉터리 경로가 아닙니다: {}", trimmed))
@@ -960,7 +963,7 @@ impl App {
             DialogKind::StorageVacuumJournal => {
                 if is_macos() {
                     let _ = run_shell("find \"$HOME/Library/Logs\" -type f -mtime +7 -delete 2>/dev/null || true");
-                    self.storage.loaded = false;
+                    self.storage.invalidate();
                     PendingAction::Status("7일 이상 된 사용자 로그 정리를 완료했습니다.".to_string())
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
@@ -974,7 +977,7 @@ impl App {
             DialogKind::StorageCleanCache => {
                 if is_macos() {
                     let _ = run_shell("find /tmp -mindepth 1 -mtime +7 -delete 2>/dev/null || true");
-                    self.storage.loaded = false;
+                    self.storage.invalidate();
                     PendingAction::Status("/tmp 임시 파일 정리 완료.".to_string())
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
@@ -1127,6 +1130,7 @@ mod tests {
                 col3: "active".into(),
                 col4: "running".into(),
                 col5: "desc".into(),
+                col6: String::new(),
             })
             .collect();
         app.services.loaded = true;
