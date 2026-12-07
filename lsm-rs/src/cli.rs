@@ -48,6 +48,10 @@ pub enum SubCmd {
         #[arg(short = 'v', long)]
         verbose: bool,
     },
+    /// macOS 설치된 앱(.app) 및 연관 Library 잔여물 용량 조회 (완전 삭제기 안내)
+    Apps,
+    /// ~/Downloads, ~/Documents, ~/Desktop 내 1MB+ 중복 파일(SHA-256) 탐지
+    Duplicates,
 }
 
 #[cfg(test)]
@@ -78,5 +82,9 @@ mod tests {
                 verbose: true
             })
         );
+        let cli_apps = Cli::parse_from(["lsm-rs", "apps"]);
+        assert_eq!(cli_apps.command, Some(SubCmd::Apps));
+        let cli_dup = Cli::parse_from(["lsm-rs", "duplicates"]);
+        assert_eq!(cli_dup.command, Some(SubCmd::Duplicates));
     }
 }

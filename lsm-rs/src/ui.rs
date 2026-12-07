@@ -169,7 +169,7 @@ fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
         Tab::Docker => "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리",
         Tab::Packages => "[↑/↓]이동 [v]모드 [/]검색 [u]갱신 [U]전체업그레이드 [s]업데이트 [i/x/a]",
         Tab::Security => "[u]로그인이력 [f]SUID감사 [w]리포트저장 [r]재점검",
-        Tab::Storage => "[↑/↓]이동 [w]용량확보 [Enter/u]진입/상위 [p]경로 [v]대용량 [l/c/x]정리 [b]블록",
+        Tab::Storage => "[↑/↓]이동 [w]용량확보 [U]앱삭제 [D]중복파일 [Enter/u]진입/상위 [p]경로 [v]대용량",
         Tab::Scheduler => "[↑/↓]이동 [v]모드 [a]추가 [x]삭제 [t]테스트 [E]편집 [Enter]상세",
         Tab::Hardware => "[↑/↓]이동 [v]필터 [Enter]상세 [s]SMART [p]H/W스펙 [c]CPU [l]USB로그",
     };
@@ -463,6 +463,221 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                     Paragraph::new(slice).block(
                         Block::default()
                             .title(format!(" 대상 미리보기: {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter/d 닫기) ", pv_title))
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Yellow)),
+                    ),
+                    pv_popup,
+                );
+            }
+        }
+        Modal::AppUninstaller {
+            loading,
+            spinner_tick,
+            apps,
+            cursor,
+            preview,
+        } => {
+            let popup = centered_rect(84, 78, area);
+            f.render_widget(Clear, popup);
+
+            if *loading {
+                const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+                let spin = SPINNER[*spinner_tick % SPINNER.len()];
+                f.render_widget(
+                    Paragraph::new(vec![
+                        Line::from(""),
+                        Line::from(vec![
+                            Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan)),
+                            Span::styled("설치된 앱(.app) 및 연관 Library 파일 용량을 스캔 중입니다...", Style::default().fg(Color::Yellow)),
+                        ]),
+                    ])
+                    .block(
+                        Block::default()
+                            .title(" 🗑  앱 완전 삭제기 (Smart App Uninstaller) ")
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Cyan)),
+                    ),
+                    popup,
+                );
+                return;
+            }
+
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(5), Constraint::Length(3)])
+                .split(popup);
+
+            let list_items: Vec<ListItem> = apps
+                .iter()
+                .map(|a| {
+                    let rel_sz: u64 = a.related_paths.iter().map(|(_, s)| *s).sum();
+                    ListItem::new(Line::from(vec![
+                        Span::raw(format!(" {} ", fit_width(&a.name, 28))),
+                        Span::styled(format!("{:>10} ", format_bytes(a.total_bytes)), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!("(본체 {} + 연관 {}개 {})", format_bytes(a.app_bytes), a.related_paths.len(), format_bytes(rel_sz)),
+                            Style::default().fg(Color::Gray),
+                        ),
+                    ]))
+                })
+                .collect();
+
+            let list = List::new(list_items)
+                .block(
+                    Block::default()
+                        .title(format!(" 🗑  앱 완전 삭제기 (총 {}개 앱, 용량순) ", apps.len()))
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                )
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(25, 65, 110))
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("▶ ");
+            let mut state = ListState::default();
+            if !apps.is_empty() {
+                state.select(Some(*cursor));
+            }
+            f.render_stateful_widget(list, chunks[0], &mut state);
+
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(" [↑/↓]", Style::default().fg(Color::Cyan)),
+                    Span::raw("이동 "),
+                    Span::styled("[d]", Style::default().fg(Color::Cyan)),
+                    Span::raw("연관파일미리보기 "),
+                    Span::styled("[Enter]", Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+                    Span::raw("완전삭제 "),
+                    Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
+                    Span::raw("닫기"),
+                ]))
+                .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray))),
+                chunks[1],
+            );
+
+            if let Some((pv_title, pv_lines, pv_scroll)) = preview {
+                let pv_popup = centered_rect(88, 84, area);
+                f.render_widget(Clear, pv_popup);
+                let slice: Vec<Line> = pv_lines.iter().skip(*pv_scroll).map(|l| Line::from(format!(" {}", l))).collect();
+                f.render_widget(
+                    Paragraph::new(slice).block(
+                        Block::default()
+                            .title(format!(" 연관 삭제 경로: {} (ESC/d 닫기) ", pv_title))
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Yellow)),
+                    ),
+                    pv_popup,
+                );
+            }
+        }
+        Modal::DuplicateFinder {
+            loading,
+            spinner_tick,
+            groups,
+            cursor,
+            preview,
+        } => {
+            let popup = centered_rect(84, 78, area);
+            f.render_widget(Clear, popup);
+
+            if *loading {
+                const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+                let spin = SPINNER[*spinner_tick % SPINNER.len()];
+                f.render_widget(
+                    Paragraph::new(vec![
+                        Line::from(""),
+                        Line::from(vec![
+                            Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan)),
+                            Span::styled("~/Downloads, ~/Documents, ~/Desktop 내 중복 파일(SHA-256)을 스캔 중입니다...", Style::default().fg(Color::Yellow)),
+                        ]),
+                    ])
+                    .block(
+                        Block::default()
+                            .title(" 📑 중복 파일 탐지기 (Duplicate Finder) ")
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Cyan)),
+                    ),
+                    popup,
+                );
+                return;
+            }
+
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(5), Constraint::Length(3)])
+                .split(popup);
+
+            let list_items: Vec<ListItem> = if groups.is_empty() {
+                vec![ListItem::new(" 1MB 이상 중복 파일이 발견되지 않았습니다.")]
+            } else {
+                groups
+                    .iter()
+                    .map(|g| {
+                        let check = if g.selected { "[x]" } else { "[ ]" };
+                        let first_name = g
+                            .paths
+                            .first()
+                            .and_then(|p| p.file_name())
+                            .and_then(|n| n.to_str())
+                            .unwrap_or("file");
+                        ListItem::new(Line::from(vec![
+                            Span::raw(format!(" {} ", check)),
+                            Span::styled(format!("{:>10} ", format_bytes(g.wasted_bytes())), Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+                            Span::raw(format!("({}개 동일, 각 {})  {}", g.paths.len(), format_bytes(g.file_size), fit_width(first_name, 34))),
+                        ]))
+                    })
+                    .collect()
+            };
+
+            let list = List::new(list_items)
+                .block(
+                    Block::default()
+                        .title(format!(" 📑 중복 파일 탐지기 (총 {}개 그룹, 각 그룹 원본 1개 보존) ", groups.len()))
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                )
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(25, 65, 110))
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("▶ ");
+            let mut state = ListState::default();
+            if !groups.is_empty() {
+                state.select(Some(*cursor));
+            }
+            f.render_stateful_widget(list, chunks[0], &mut state);
+
+            let sel_bytes: u64 = groups.iter().filter(|g| g.selected).map(|g| g.wasted_bytes()).sum();
+            let sel_cnt = groups.iter().filter(|g| g.selected).count();
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(format!(" 선택: {}그룹 (절약 {}) ", sel_cnt, format_bytes(sel_bytes)), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                    Span::raw("│ "),
+                    Span::styled("[Space]", Style::default().fg(Color::Cyan)),
+                    Span::raw("선택 "),
+                    Span::styled("[d]", Style::default().fg(Color::Cyan)),
+                    Span::raw("경로미리보기 "),
+                    Span::styled("[Enter]", Style::default().fg(Color::Cyan)),
+                    Span::raw("사본삭제 "),
+                    Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
+                    Span::raw("닫기"),
+                ]))
+                .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray))),
+                chunks[1],
+            );
+
+            if let Some((pv_title, pv_lines, pv_scroll)) = preview {
+                let pv_popup = centered_rect(88, 84, area);
+                f.render_widget(Clear, pv_popup);
+                let slice: Vec<Line> = pv_lines.iter().skip(*pv_scroll).map(|l| Line::from(format!(" {}", l))).collect();
+                f.render_widget(
+                    Paragraph::new(slice).block(
+                        Block::default()
+                            .title(format!(" {} (ESC/d 닫기) ", pv_title))
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Yellow)),
                     ),

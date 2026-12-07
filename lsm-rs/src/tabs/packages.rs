@@ -151,15 +151,28 @@ impl PackagesTab {
             }
             PkgManager::Brew => {
                 if self.total_installed == 0 {
-                    self.total_installed = run_cmd("brew", &["list", "--formula"])
+                    let f_cnt = run_cmd("brew", &["list", "--formula"])
                         .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
                         .unwrap_or(0);
+                    let c_cnt = run_cmd("brew", &["list", "--cask"])
+                        .map(|s| s.lines().filter(|l| !l.trim().is_empty()).count())
+                        .unwrap_or(0);
+                    self.total_installed = f_cnt + c_cnt;
                 }
                 match self.view_mode {
                     PkgViewMode::Upgradable => {
-                        if let Some(txt) = run_cmd("brew", &["outdated", "--verbose"]) {
+                        if let Some(txt) = run_cmd("brew", &["outdated", "--formula", "--verbose"]) {
                             for line in txt.lines() {
-                                if let Some(entry) = parse_brew_outdated_line(line) {
+                                if let Some(entry) = parse_brew_outdated_line(line, false) {
+                                    if contains_ci(&entry.name, &self.filter) {
+                                        self.items.push(entry);
+                                    }
+                                }
+                            }
+                        }
+                        if let Some(txt) = run_cmd("brew", &["outdated", "--cask", "--verbose"]) {
+                            for line in txt.lines() {
+                                if let Some(entry) = parse_brew_outdated_line(line, true) {
                                     if contains_ci(&entry.name, &self.filter) {
                                         self.items.push(entry);
                                     }
@@ -168,7 +181,7 @@ impl PackagesTab {
                         }
                     }
                     PkgViewMode::Installed => {
-                        if let Some(txt) = run_shell("brew list --versions 2>/dev/null | head -n 200") {
+                        if let Some(txt) = run_shell("brew list --formula --versions 2>/dev/null | head -n 150") {
                             for line in txt.lines() {
                                 let cols: Vec<&str> = line.split_whitespace().collect();
                                 if cols.len() >= 2 && contains_ci(cols[0], &self.filter) {
@@ -176,8 +189,22 @@ impl PackagesTab {
                                         name: cols[0].to_string(),
                                         cur_ver: cols[1..].join(" "),
                                         new_ver: "-".to_string(),
-                                        arch: "brew".to_string(),
+                                        arch: "formula".to_string(),
                                         suite: "Homebrew Formula".to_string(),
+                                    });
+                                }
+                            }
+                        }
+                        if let Some(txt) = run_shell("brew list --cask --versions 2>/dev/null | head -n 150") {
+                            for line in txt.lines() {
+                                let cols: Vec<&str> = line.split_whitespace().collect();
+                                if cols.len() >= 2 && contains_ci(cols[0], &self.filter) {
+                                    self.items.push(PkgEntry {
+                                        name: cols[0].to_string(),
+                                        cur_ver: cols[1..].join(" "),
+                                        new_ver: "-".to_string(),
+                                        arch: "cask".to_string(),
+                                        suite: "Homebrew Cask (GUI 앱)".to_string(),
                                     });
                                 }
                             }
@@ -288,9 +315,18 @@ impl PackagesTab {
             },
             TabNavKey::Enter => {
                 if let Some(t) = target {
+                    let is_cask = self
+                        .items
+                        .get(self.cursor)
+                        .map(|p| p.arch == "cask")
+                        .unwrap_or(false);
                     let qt = shell_quote(&t);
                     let script = if self.manager == PkgManager::Brew {
-                        format!("brew info {}", qt)
+                        if is_cask {
+                            format!("brew info --cask {}", qt)
+                        } else {
+                            format!("brew info {}", qt)
+                        }
                     } else {
                         format!("apt show {} 2>/dev/null || dpkg -s {} 2>/dev/null", qt, qt)
                     };
@@ -455,7 +491,7 @@ pub fn parse_apt_upgradable_line(line: &str) -> Option<PkgEntry> {
     })
 }
 
-pub fn parse_brew_outdated_line(line: &str) -> Option<PkgEntry> {
+pub fn parse_brew_outdated_line(line: &str, is_cask: bool) -> Option<PkgEntry> {
     let cols: Vec<&str> = line.split_whitespace().collect();
     if cols.is_empty() {
         return None;
@@ -471,8 +507,13 @@ pub fn parse_brew_outdated_line(line: &str) -> Option<PkgEntry> {
         name,
         cur_ver,
         new_ver,
-        arch: "brew".to_string(),
-        suite: "homebrew".to_string(),
+        arch: if is_cask { "cask" } else { "formula" }.to_string(),
+        suite: if is_cask {
+            "homebrew-cask (GUI 앱)"
+        } else {
+            "homebrew"
+        }
+        .to_string(),
     })
 }
 
@@ -488,9 +529,15 @@ mod tests {
         assert_eq!(apt.new_ver, "3.0.2-0ubuntu1.15");
         assert_eq!(apt.cur_ver, "3.0.2-0ubuntu1.14");
 
-        let brew = parse_brew_outdated_line("git (2.45.0) < 2.46.0").unwrap();
+        let brew = parse_brew_outdated_line("git (2.45.0) < 2.46.0", false).unwrap();
         assert_eq!(brew.name, "git");
         assert_eq!(brew.cur_ver, "2.45.0");
         assert_eq!(brew.new_ver, "2.46.0");
+        assert_eq!(brew.arch, "formula");
+
+        let cask = parse_brew_outdated_line("visual-studio-code (1.95.0) != 1.96.0", true).unwrap();
+        assert_eq!(cask.name, "visual-studio-code");
+        assert_eq!(cask.arch, "cask");
+        assert_eq!(cask.new_ver, "1.96.0");
     }
 }

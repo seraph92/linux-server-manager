@@ -193,6 +193,8 @@ impl StorageTab {
                 PendingAction::Status("스토리지 분석 모드를 전환했습니다.".to_string())
             }
             TabNavKey::Char('w') | TabNavKey::Char('W') => PendingAction::OpenCleanupWizard,
+            TabNavKey::Char('U') => PendingAction::OpenAppUninstaller,
+            TabNavKey::Char('D') => PendingAction::OpenDuplicateFinder,
             TabNavKey::Char('p') => PendingAction::NeedInput {
                 title: "분석할 기준 디렉터리 경로 입력 (예: /var, /home, /)".to_string(),
                 initial: self.path.clone(),

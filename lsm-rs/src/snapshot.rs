@@ -49,5 +49,7 @@ pub fn run_subcommand(cmd: SubCmd) {
             println!("{}", build_system_hw_report(&mut sudo));
         }
         SubCmd::Clean { dry_run, verbose } => crate::cleanup::run_clean_cli(dry_run, verbose),
+        SubCmd::Apps => crate::uninstaller::run_apps_cli(),
+        SubCmd::Duplicates => crate::duplicates::run_duplicates_cli(),
     }
 }

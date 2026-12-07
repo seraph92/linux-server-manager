@@ -2,11 +2,13 @@
 mod app;
 mod cleanup;
 mod cli;
+mod duplicates;
 mod snapshot;
 mod sudo;
 mod sys;
 mod tabs;
 mod ui;
+mod uninstaller;
 
 use std::io;
 use std::time::Duration;

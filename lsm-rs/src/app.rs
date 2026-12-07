@@ -8,8 +8,10 @@ use ratatui::layout::Rect;
 use ratatui::Terminal;
 
 use crate::cleanup::{execute_cleanup, format_report_text, scan_cleanup_items, CleanupItem, RiskLevel};
+use crate::duplicates::{delete_selected_duplicates, scan_duplicates, DuplicateGroup};
 use crate::sudo::SudoManager;
 use crate::sys::{current_user, is_macos, run_shell, shell_quote};
+use crate::uninstaller::{scan_installed_apps, uninstall_app_completely, InstalledAppInfo};
 use crate::tabs::docker::DockerTab;
 use crate::tabs::hardware::HardwareTab;
 use crate::tabs::logs::LogsTab;
@@ -55,6 +57,20 @@ pub enum Modal {
         cursor: usize,
         preview: Option<(String, Vec<String>, usize)>,
     },
+    AppUninstaller {
+        loading: bool,
+        spinner_tick: usize,
+        apps: Vec<InstalledAppInfo>,
+        cursor: usize,
+        preview: Option<(String, Vec<String>, usize)>,
+    },
+    DuplicateFinder {
+        loading: bool,
+        spinner_tick: usize,
+        groups: Vec<DuplicateGroup>,
+        cursor: usize,
+        preview: Option<(String, Vec<String>, usize)>,
+    },
 }
 
 /// 마우스 hit-testing용 렌더링 좌표 캐시
@@ -73,6 +89,8 @@ pub struct App {
     pub sudo: SudoManager,
     pub modal: Option<Modal>,
     pub cleanup_rx: Option<Receiver<Vec<CleanupItem>>>,
+    pub apps_rx: Option<Receiver<Vec<InstalledAppInfo>>>,
+    pub dup_rx: Option<Receiver<Vec<DuplicateGroup>>>,
     pub hit_map: HitMap,
     pub last_overview_tick: Instant,
 
@@ -99,6 +117,8 @@ impl App {
             sudo: SudoManager::new(),
             modal: None,
             cleanup_rx: None,
+            apps_rx: None,
+            dup_rx: None,
             hit_map: HitMap::default(),
             last_overview_tick: Instant::now(),
             overview,
@@ -147,6 +167,30 @@ impl App {
                         *items = scanned;
                         *loading = false;
                         self.cleanup_rx = None;
+                    }
+                }
+            }
+        }
+        if let Some(Modal::AppUninstaller { loading, spinner_tick, apps, .. }) = &mut self.modal {
+            if *loading {
+                *spinner_tick = spinner_tick.wrapping_add(1);
+                if let Some(rx) = &self.apps_rx {
+                    if let Ok(scanned) = rx.try_recv() {
+                        *apps = scanned;
+                        *loading = false;
+                        self.apps_rx = None;
+                    }
+                }
+            }
+        }
+        if let Some(Modal::DuplicateFinder { loading, spinner_tick, groups, .. }) = &mut self.modal {
+            if *loading {
+                *spinner_tick = spinner_tick.wrapping_add(1);
+                if let Some(rx) = &self.dup_rx {
+                    if let Ok(scanned) = rx.try_recv() {
+                        *groups = scanned;
+                        *loading = false;
+                        self.dup_rx = None;
                     }
                 }
             }
@@ -426,7 +470,49 @@ impl App {
             PendingAction::OpenCleanupWizard => {
                 self.open_cleanup_wizard();
             }
+            PendingAction::OpenAppUninstaller => {
+                if !is_macos() {
+                    self.status_msg = "앱 완전 삭제기는 macOS(.app 번들) 전용 기능입니다.".to_string();
+                } else {
+                    self.open_app_uninstaller();
+                }
+            }
+            PendingAction::OpenDuplicateFinder => {
+                self.open_duplicate_finder();
+            }
         }
+    }
+
+    /// 비동기로 설치된 앱 + 연관 잔여물 스캔 시작
+    pub fn open_app_uninstaller(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.apps_rx = Some(rx);
+        self.modal = Some(Modal::AppUninstaller {
+            loading: true,
+            spinner_tick: 0,
+            apps: Vec::new(),
+            cursor: 0,
+            preview: None,
+        });
+        std::thread::spawn(move || {
+            let _ = tx.send(scan_installed_apps());
+        });
+    }
+
+    /// 비동기로 1MB+ 중복 파일(SHA-256) 스캔 시작
+    pub fn open_duplicate_finder(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.dup_rx = Some(rx);
+        self.modal = Some(Modal::DuplicateFinder {
+            loading: true,
+            spinner_tick: 0,
+            groups: Vec::new(),
+            cursor: 0,
+            preview: None,
+        });
+        std::thread::spawn(move || {
+            let _ = tx.send(scan_duplicates(1024 * 1024));
+        });
     }
 
     /// 비동기로 용량 확보 마법사 스캔 시작 및 모달 오픈
@@ -808,6 +894,272 @@ impl App {
                     }
                 }
             }
+            Modal::AppUninstaller {
+                loading,
+                spinner_tick,
+                apps,
+                mut cursor,
+                mut preview,
+            } => {
+                if loading {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Char('q') => {
+                            self.apps_rx = None;
+                            self.status_msg = "앱 목록 스캔을 취소했습니다.".to_string();
+                        }
+                        _ => {
+                            self.modal = Some(Modal::AppUninstaller {
+                                loading,
+                                spinner_tick,
+                                apps,
+                                cursor,
+                                preview,
+                            });
+                        }
+                    }
+                    return;
+                }
+
+                if let Some((pv_title, pv_lines, mut pv_scroll)) = preview.take() {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char('d') | KeyCode::Char('i') => {}
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            pv_scroll = pv_scroll.saturating_sub(1);
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            if pv_scroll + 1 < pv_lines.len() {
+                                pv_scroll += 1;
+                            }
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::PageUp => {
+                            pv_scroll = pv_scroll.saturating_sub(15);
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::PageDown => {
+                            pv_scroll = (pv_scroll + 15).min(pv_lines.len().saturating_sub(1));
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        _ => {
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                    }
+                    self.modal = Some(Modal::AppUninstaller {
+                        loading,
+                        spinner_tick,
+                        apps,
+                        cursor,
+                        preview,
+                    });
+                    return;
+                }
+
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.status_msg = "앱 완전 삭제기를 닫았습니다.".to_string();
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        cursor = cursor.saturating_sub(1);
+                        self.modal = Some(Modal::AppUninstaller {
+                            loading,
+                            spinner_tick,
+                            apps,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if cursor + 1 < apps.len() {
+                            cursor += 1;
+                        }
+                        self.modal = Some(Modal::AppUninstaller {
+                            loading,
+                            spinner_tick,
+                            apps,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Char('d') | KeyCode::Char('i') => {
+                        let pv = apps.get(cursor).map(|a| (a.name.clone(), a.preview_lines(), 0));
+                        self.modal = Some(Modal::AppUninstaller {
+                            loading,
+                            spinner_tick,
+                            apps,
+                            cursor,
+                            preview: pv,
+                        });
+                    }
+                    KeyCode::Enter => {
+                        if let Some(app_info) = apps.get(cursor).cloned() {
+                            self.modal = Some(Modal::Confirm {
+                                message: format!(
+                                    "⚠ '{}' 앱 본체 및 연관 파일 {}개(총 {})를 완전 삭제하시겠습니까?",
+                                    app_info.name,
+                                    app_info.related_paths.len(),
+                                    crate::sys::format_bytes(app_info.total_bytes)
+                                ),
+                                kind: DialogKind::AppUninstallExecute(app_info),
+                            });
+                        }
+                    }
+                    _ => {
+                        self.modal = Some(Modal::AppUninstaller {
+                            loading,
+                            spinner_tick,
+                            apps,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                }
+            }
+            Modal::DuplicateFinder {
+                loading,
+                spinner_tick,
+                mut groups,
+                mut cursor,
+                mut preview,
+            } => {
+                if loading {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Char('q') => {
+                            self.dup_rx = None;
+                            self.status_msg = "중복 파일 스캔을 취소했습니다.".to_string();
+                        }
+                        _ => {
+                            self.modal = Some(Modal::DuplicateFinder {
+                                loading,
+                                spinner_tick,
+                                groups,
+                                cursor,
+                                preview,
+                            });
+                        }
+                    }
+                    return;
+                }
+
+                if let Some((pv_title, pv_lines, mut pv_scroll)) = preview.take() {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char('d') | KeyCode::Char('i') => {}
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            pv_scroll = pv_scroll.saturating_sub(1);
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            if pv_scroll + 1 < pv_lines.len() {
+                                pv_scroll += 1;
+                            }
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        _ => {
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                    }
+                    self.modal = Some(Modal::DuplicateFinder {
+                        loading,
+                        spinner_tick,
+                        groups,
+                        cursor,
+                        preview,
+                    });
+                    return;
+                }
+
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.status_msg = "중복 파일 탐지기를 닫았습니다.".to_string();
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        cursor = cursor.saturating_sub(1);
+                        self.modal = Some(Modal::DuplicateFinder {
+                            loading,
+                            spinner_tick,
+                            groups,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if cursor + 1 < groups.len() {
+                            cursor += 1;
+                        }
+                        self.modal = Some(Modal::DuplicateFinder {
+                            loading,
+                            spinner_tick,
+                            groups,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Char(' ') => {
+                        if let Some(g) = groups.get_mut(cursor) {
+                            g.selected = !g.selected;
+                        }
+                        self.modal = Some(Modal::DuplicateFinder {
+                            loading,
+                            spinner_tick,
+                            groups,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Char('d') | KeyCode::Char('i') => {
+                        let pv = groups.get(cursor).map(|g| {
+                            (
+                                format!("중복 파일 ({})", crate::sys::format_bytes(g.file_size)),
+                                g.preview_lines(),
+                                0,
+                            )
+                        });
+                        self.modal = Some(Modal::DuplicateFinder {
+                            loading,
+                            spinner_tick,
+                            groups,
+                            cursor,
+                            preview: pv,
+                        });
+                    }
+                    KeyCode::Enter => {
+                        let sel_cnt = groups.iter().filter(|g| g.selected).count();
+                        if sel_cnt == 0 {
+                            self.status_msg = "선택된 중복 그룹이 없습니다. [Space]로 선택하세요.".to_string();
+                            self.modal = Some(Modal::DuplicateFinder {
+                                loading,
+                                spinner_tick,
+                                groups,
+                                cursor,
+                                preview: None,
+                            });
+                        } else {
+                            let est: u64 = groups
+                                .iter()
+                                .filter(|g| g.selected)
+                                .map(|g| g.wasted_bytes())
+                                .sum();
+                            self.modal = Some(Modal::Confirm {
+                                message: format!(
+                                    "선택한 {}개 그룹의 중복 사본(약 {})을 삭제하시겠습니까? (각 그룹 원본 1개 보존)",
+                                    sel_cnt,
+                                    crate::sys::format_bytes(est)
+                                ),
+                                kind: DialogKind::DuplicateDeleteExecute(groups),
+                            });
+                        }
+                    }
+                    _ => {
+                        self.modal = Some(Modal::DuplicateFinder {
+                            loading,
+                            spinner_tick,
+                            groups,
+                            cursor,
+                            preview: None,
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -1144,10 +1496,22 @@ impl App {
                 }
             }
             DialogKind::PkgUpgradeOne(t) => {
+                let is_cask = self
+                    .packages
+                    .items
+                    .iter()
+                    .find(|p| p.name == t)
+                    .map(|p| p.arch == "cask")
+                    .unwrap_or(false);
                 let q = shell_quote(&t);
                 if matches!(self.packages.manager, crate::tabs::packages::PkgManager::Brew) {
+                    let cmd = if is_cask {
+                        format!("brew upgrade --cask {}", q)
+                    } else {
+                        format!("brew upgrade {}", q)
+                    };
                     PendingAction::RunExternal {
-                        script: format!("brew upgrade {}", q),
+                        script: cmd,
                         privileged: false,
                         reload_active_tab: true,
                         status_after: Some(format!("'{}' 업데이트 완료.", t)),
@@ -1229,6 +1593,24 @@ impl App {
                 PendingAction::ShowDetail {
                     title: "용량 확보 정리 결과".to_string(),
                     content: format_report_text(&report),
+                }
+            }
+            DialogKind::AppUninstallExecute(app_info) => {
+                let report = uninstall_app_completely(&app_info, &mut self.sudo);
+                self.storage.invalidate();
+                self.status_msg = format!("'{}' 앱 완전 삭제가 완료되었습니다.", app_info.name);
+                PendingAction::ShowDetail {
+                    title: format!("앱 완전 삭제 결과: {}", app_info.name),
+                    content: report,
+                }
+            }
+            DialogKind::DuplicateDeleteExecute(groups) => {
+                let report = delete_selected_duplicates(&groups);
+                self.storage.invalidate();
+                self.status_msg = "선택된 중복 파일 정리가 완료되었습니다.".to_string();
+                PendingAction::ShowDetail {
+                    title: "중복 파일 정리 결과".to_string(),
+                    content: report,
                 }
             }
             DialogKind::SchedCronAddConfirm(sched, cmd) => {

@@ -141,6 +141,8 @@ pub enum DialogKind {
     StorageCleanCache,
     StorageDelete(String),
     CleanupExecute(Vec<crate::cleanup::CleanupItem>),
+    AppUninstallExecute(crate::uninstaller::InstalledAppInfo),
+    DuplicateDeleteExecute(Vec<crate::duplicates::DuplicateGroup>),
     // Scheduler 탭
     SchedCronSchedule,
     SchedCronCommand(String),
@@ -185,6 +187,8 @@ pub enum PendingAction {
         content: String,
     },
     OpenCleanupWizard,
+    OpenAppUninstaller,
+    OpenDuplicateFinder,
 }
 
 /// 공통 목록 네비게이션 키 이벤트
