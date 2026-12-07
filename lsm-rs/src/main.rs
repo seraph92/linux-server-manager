@@ -10,11 +10,11 @@ mod tabs;
 mod ui;
 mod uninstaller;
 
-use std::io;
+use std::io::{self, Write};
 use std::time::Duration;
 
 use clap::Parser;
-use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
+use crossterm::event::{self, DisableMouseCapture, Event};
 use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -43,7 +43,21 @@ fn main() -> io::Result<()> {
     run_tui(start_tab)
 }
 
+fn enable_sgr_mouse() -> io::Result<()> {
+    // 1000h(클릭+휠) + 1006h(SGR)만 활성화 (1003h 이동 폭주 및 1015h 충돌 방지)
+    let mut out = io::stdout();
+    out.write_all(b"\x1b[?1000h\x1b[?1006h")?;
+    out.flush()
+}
+
+fn disable_sgr_mouse() {
+    let mut out = io::stdout();
+    let _ = out.write_all(b"\x1b[?1000l\x1b[?1006l");
+    let _ = out.flush();
+}
+
 fn restore_terminal() {
+    disable_sgr_mouse();
     let _ = disable_raw_mode();
     let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
 }
@@ -58,7 +72,8 @@ fn run_tui(start_tab: Tab) -> io::Result<()> {
 
     enable_raw_mode()?;
     let mut stdout = io::stdout();
-    execute!(stdout, EnterAlternateScreen, EnableMouseCapture)?;
+    execute!(stdout, EnterAlternateScreen)?;
+    enable_sgr_mouse()?;
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
@@ -69,18 +84,22 @@ fn run_tui(start_tab: Tab) -> io::Result<()> {
         terminal.draw(|f| ui::draw_ui(f, &mut app))?;
 
         if event::poll(Duration::from_millis(200))? {
-            match event::read()? {
-                Event::Key(key) => {
-                    // Windows 호환성 및 중복 Press 방지를 위해 Press 이벤트만 처리
-                    if key.kind == crossterm::event::KeyEventKind::Press {
-                        app.handle_key(key, &mut terminal);
+            loop {
+                match event::read()? {
+                    Event::Key(key) => {
+                        if key.kind == crossterm::event::KeyEventKind::Press {
+                            app.handle_key(key, &mut terminal);
+                        }
                     }
+                    Event::Mouse(mouse) => {
+                        app.handle_mouse(mouse, &mut terminal);
+                    }
+                    Event::Resize(_, _) => {}
+                    _ => {}
                 }
-                Event::Mouse(mouse) => {
-                    app.handle_mouse(mouse, &mut terminal);
+                if !app.running || !event::poll(Duration::ZERO)? {
+                    break;
                 }
-                Event::Resize(_, _) => {}
-                _ => {}
             }
         }
     }

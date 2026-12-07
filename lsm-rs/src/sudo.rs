@@ -3,7 +3,7 @@ use std::io::{self, Read, Write};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-use crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+use crossterm::event::DisableMouseCapture;
 use crossterm::execute;
 use crossterm::terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen,
@@ -177,6 +177,8 @@ impl SudoManager {
         privileged: bool,
     ) -> Result<(), String> {
         let _ = disable_raw_mode();
+        let _ = io::stdout().write_all(b"\x1b[?1000l\x1b[?1006l");
+        let _ = io::stdout().flush();
         let _ = execute!(io::stdout(), DisableMouseCapture, LeaveAlternateScreen);
         print!("\x1b[2J\x1b[H");
         let _ = io::stdout().flush();
@@ -220,7 +222,9 @@ impl SudoManager {
         let _ = disable_raw_mode();
 
         let _ = enable_raw_mode();
-        let _ = execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture);
+        let _ = execute!(io::stdout(), EnterAlternateScreen);
+        let _ = io::stdout().write_all(b"\x1b[?1000h\x1b[?1006h");
+        let _ = io::stdout().flush();
         let _ = terminal.clear();
         Ok(())
     }
