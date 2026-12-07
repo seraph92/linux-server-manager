@@ -1,6 +1,8 @@
 // macOS 및 Linux 디스크 용량 확보 스캐너, 안전 정리 실행기 및 CLI 리포트 모듈
+use std::collections::HashSet;
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use sysinfo::Disks;
 
@@ -34,7 +36,6 @@ pub struct CleanupItem {
     #[allow(dead_code)]
     pub id: &'static str,
     pub title: String,
-    #[allow(dead_code)]
     pub detail: String,
     pub risk: RiskLevel,
     pub size_bytes: u64,
@@ -273,7 +274,22 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             "find \"$HOME/Library/Caches\" -type f -mtime +14 -delete 2>/dev/null || true",
         ));
 
-        // 9. Docker 미사용 이미지/빌드 캐시
+        // 9. 브라우저 캐시 & Service Worker
+        if let Some(browser_item) = scan_browser_caches(home_path) {
+            items.push(browser_item);
+        }
+
+        // 10. 삭제된 앱 잔여물 (App Leftovers)
+        if let Some(leftover_item) = scan_app_leftovers(home_path) {
+            items.push(leftover_item);
+        }
+
+        // 11. 오래된 프로젝트 빌드 산출물 (30일+ target/node_modules/.venv)
+        if let Some(build_item) = scan_old_build_artifacts(home_path) {
+            items.push(build_item);
+        }
+
+        // 12. Docker 미사용 이미지/빌드 캐시
         if command_exists("docker") && run_cmd_ok("docker", &["info"]).is_some() {
             items.push(CleanupItem::new(
                 "docker_prune",
@@ -287,7 +303,7 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             ));
         }
 
-        // 10. APFS Time Machine 로컬 스냅샷 (sudo 필요)
+        // 13. APFS Time Machine 로컬 스냅샷 (sudo 필요)
         if let Some(snaps) = run_cmd("tmutil", &["listlocalsnapshots", "/"]) {
             let cnt = parse_tmutil_snapshot_count(&snaps);
             if cnt > 0 {
@@ -380,9 +396,269 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
                 "docker system prune -af 2>/dev/null || true",
             ));
         }
+
+        if let Some(build_item) = scan_old_build_artifacts(home_path) {
+            items.push(build_item);
+        }
     }
 
     items
+}
+
+fn is_older_than_days(path: &Path, days: u64) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    SystemTime::now()
+        .duration_since(modified)
+        .map(|d| d >= Duration::from_secs(days * 86400))
+        .unwrap_or(false)
+}
+
+/// 번들 ID 형식(`com.vendor.app` 또는 `.savedState` 접미사) 여부 판별
+pub fn is_bundle_id_dir_name(name: &str) -> bool {
+    let base = name.strip_suffix(".savedState").unwrap_or(name);
+    if base.starts_with("com.apple.") || base.starts_with("group.") {
+        return false;
+    }
+    let dots = base.chars().filter(|&c| c == '.').count();
+    dots >= 2 && !base.contains(' ')
+}
+
+/// 1) 삭제된 앱 잔여물 (~/Library/Application Support, Containers, Saved Application State)
+fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
+    let mut installed_ids: HashSet<String> = HashSet::new();
+    let app_roots = [
+        PathBuf::from("/Applications"),
+        home_path.join("Applications"),
+        PathBuf::from("/System/Applications"),
+        PathBuf::from("/System/Applications/Utilities"),
+    ];
+
+    for root in &app_roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) == Some("app") {
+                if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                    installed_ids.insert(stem.to_lowercase());
+                }
+                let plist = p.join("Contents/Info.plist");
+                if plist.is_file() {
+                    if let Some(bid) = run_cmd(
+                        "plutil",
+                        &["-extract", "CFBundleIdentifier", "raw", "-o", "-", &plist.to_string_lossy()],
+                    ) {
+                        let bid = bid.trim().to_lowercase();
+                        if !bid.is_empty() {
+                            installed_ids.insert(bid);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let search_roots = [
+        home_path.join("Library/Application Support"),
+        home_path.join("Library/Containers"),
+        home_path.join("Library/Saved Application State"),
+    ];
+
+    let mut targets: Vec<PathBuf> = Vec::new();
+    let mut sample_names: Vec<String> = Vec::new();
+    let mut total_bytes = 0u64;
+
+    for root in &search_roots {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if !is_bundle_id_dir_name(name) {
+                continue;
+            }
+            let clean_id = name.strip_suffix(".savedState").unwrap_or(name).to_lowercase();
+            if installed_ids.contains(&clean_id) {
+                continue;
+            }
+            if !is_older_than_days(&p, 30) {
+                continue;
+            }
+            let sz = dir_size_bytes(&p);
+            if sz > 0 {
+                total_bytes = total_bytes.saturating_add(sz);
+                if sample_names.len() < 3 {
+                    sample_names.push(name.to_string());
+                }
+                targets.push(p);
+            }
+        }
+    }
+
+    if targets.is_empty() {
+        return None;
+    }
+
+    let cmd = targets
+        .iter()
+        .map(|p| format!("rm -rf {} 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    Some(CleanupItem::new(
+        "app_leftovers",
+        format!("삭제된 앱 잔여 폴더 ({}개, 30일+)", targets.len()),
+        format!(
+            "미설치 번들 잔여물: {}{}",
+            sample_names.join(", "),
+            if targets.len() > 3 { " 등" } else { "" }
+        ),
+        RiskLevel::Confirm,
+        total_bytes,
+        None,
+        false,
+        cmd,
+    ))
+}
+
+/// 2) 오래된 프로젝트 빌드 산출물 (30일+ 미수정 target/, node_modules/, .venv/)
+fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
+    let scan_roots = ["work", "projects", "dev", "workspace", "src", "Documents", "Desktop"];
+    let mut found: Vec<PathBuf> = Vec::new();
+    for dir_name in scan_roots {
+        let root = home_path.join(dir_name);
+        if root.is_dir() {
+            collect_build_dirs(&root, 0, 4, &mut found);
+        }
+    }
+
+    if found.is_empty() {
+        return None;
+    }
+
+    let mut total_bytes = 0u64;
+    let mut sample_names: Vec<String> = Vec::new();
+    for p in &found {
+        total_bytes = total_bytes.saturating_add(dir_size_bytes(p));
+        if sample_names.len() < 3 {
+            if let Ok(rel) = p.strip_prefix(home_path) {
+                sample_names.push(format!("~/{}", rel.display()));
+            }
+        }
+    }
+
+    let cmd = found
+        .iter()
+        .map(|p| format!("rm -rf {} 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    Some(CleanupItem::new(
+        "old_build_artifacts",
+        format!("오래된 빌드 산출물 ({}개, 30일+)", found.len()),
+        format!(
+            "target/node_modules/.venv: {}{}",
+            sample_names.join(", "),
+            if found.len() > 3 { " 등" } else { "" }
+        ),
+        RiskLevel::Confirm,
+        total_bytes,
+        None,
+        false,
+        cmd,
+    ))
+}
+
+fn collect_build_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
+    if depth >= max_depth {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        let is_target_kind = match name {
+            "target" => dir.join("Cargo.toml").is_file(),
+            "node_modules" => dir.join("package.json").is_file(),
+            ".venv" => p.join("pyvenv.cfg").is_file(),
+            _ => false,
+        };
+        if is_target_kind {
+            if is_older_than_days(&p, 30) {
+                out.push(p);
+            }
+            continue;
+        }
+        if name.starts_with('.') || name == "Library" {
+            continue;
+        }
+        collect_build_dirs(&p, depth + 1, max_depth, out);
+    }
+}
+
+/// 3) 주요 브라우저 캐시 & Service Worker CacheStorage 스캔
+fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
+    let candidates = [
+        home_path.join("Library/Caches/Google/Chrome"),
+        home_path.join("Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage"),
+        home_path.join("Library/Caches/com.apple.Safari"),
+        home_path.join("Library/Caches/company.thebrowser.Browser"),
+        home_path.join("Library/Caches/Microsoft Edge"),
+        home_path.join("Library/Caches/BraveSoftware"),
+        home_path.join("Library/Caches/Firefox"),
+    ];
+
+    let mut targets: Vec<PathBuf> = Vec::new();
+    let mut total_bytes = 0u64;
+    for p in candidates {
+        if p.exists() {
+            let sz = dir_size_bytes(&p);
+            if sz > 0 {
+                total_bytes = total_bytes.saturating_add(sz);
+                targets.push(p);
+            }
+        }
+    }
+
+    if targets.is_empty() {
+        return None;
+    }
+
+    let cmd = targets
+        .iter()
+        .map(|p| format!("rm -rf {}/* 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .collect::<Vec<_>>()
+        .join("; ");
+
+    Some(CleanupItem::new(
+        "browser_caches",
+        "브라우저 캐시 & Service Worker 정리",
+        "Chrome/Safari/Arc/Edge/Brave/Firefox 캐시 (재시작 시 재생성됨)".to_string(),
+        RiskLevel::Confirm,
+        total_bytes,
+        None,
+        false,
+        cmd,
+    ))
 }
 
 /// 선택된 항목 정리 실행 및 전/후 디스크 여유 공간 비교 리포트 생성
@@ -584,5 +860,15 @@ com.apple.TimeMachine.2026-12-02-120000.local
         let txt = format_report_text(&report);
         assert!(txt.contains("성공 2건 / 실패 0건"));
         assert!(txt.contains("실제 확보: +1.0 GB"));
+    }
+
+    #[test]
+    fn test_is_bundle_id_dir_name() {
+        assert!(is_bundle_id_dir_name("com.spotify.client"));
+        assert!(is_bundle_id_dir_name("com.tinyspeck.slackmacgap.savedState"));
+        assert!(!is_bundle_id_dir_name("com.apple.Safari"));
+        assert!(!is_bundle_id_dir_name("group.com.vendor.app"));
+        assert!(!is_bundle_id_dir_name("Google"));
+        assert!(!is_bundle_id_dir_name("My App"));
     }
 }

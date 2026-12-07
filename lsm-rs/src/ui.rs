@@ -360,7 +360,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
 
             let chunks = Layout::default()
                 .direction(Direction::Vertical)
-                .constraints([Constraint::Min(5), Constraint::Length(3)])
+                .constraints([
+                    Constraint::Min(5),
+                    Constraint::Length(2),
+                    Constraint::Length(3),
+                ])
                 .split(popup);
 
             let list_items: Vec<ListItem> = items
@@ -408,6 +412,18 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             }
             f.render_stateful_widget(list, chunks[0], &mut state);
 
+            let detail_txt = items
+                .get(*cursor)
+                .map(|it| it.detail.as_str())
+                .unwrap_or("");
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(" 설명: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                    Span::styled(detail_txt, Style::default().fg(Color::Gray)),
+                ])),
+                chunks[1],
+            );
+
             let selected_bytes: u64 = items.iter().filter(|i| i.selected).map(|i| i.size_bytes).sum();
             let selected_cnt = items.iter().filter(|i| i.selected).count();
             let footer = Paragraph::new(Line::from(vec![
@@ -430,7 +446,7 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             );
-            f.render_widget(footer, chunks[1]);
+            f.render_widget(footer, chunks[2]);
         }
     }
 }
