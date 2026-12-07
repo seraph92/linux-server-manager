@@ -1,5 +1,6 @@
 // lsm-rs 진입점: CLI 파싱, 스냅샷/서브커맨드 실행 및 풀스크린 TUI 이벤트 루프
 mod app;
+mod cleanup;
 mod cli;
 mod snapshot;
 mod sudo;

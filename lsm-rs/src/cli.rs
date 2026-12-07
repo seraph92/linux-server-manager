@@ -39,6 +39,12 @@ pub enum SubCmd {
     Cpu,
     /// 메인보드, BIOS, RAM 슬롯/속도 및 PCIe 하드웨어 상세 리포트
     Sysinfo,
+    /// 디스크 용량 확보 가능 항목 스캔 및 안전 정리 (--dry-run: 미리보기만 출력)
+    Clean {
+        /// 실제 삭제 없이 확보 가능한 용량만 미리보기 출력
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[cfg(test)]
@@ -61,5 +67,7 @@ mod tests {
         assert_eq!(cli_hw.command, Some(SubCmd::Hw));
         let cli_cpu = Cli::parse_from(["lsm-rs", "cpu"]);
         assert_eq!(cli_cpu.command, Some(SubCmd::Cpu));
+        let cli_clean = Cli::parse_from(["lsm-rs", "clean", "--dry-run"]);
+        assert_eq!(cli_clean.command, Some(SubCmd::Clean { dry_run: true }));
     }
 }

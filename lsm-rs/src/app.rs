@@ -1,4 +1,5 @@
 // TUI 메인 애플리케이션 상태 머신, 키/마우스 이벤트 및 모달 제어 모듈
+use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -6,6 +7,7 @@ use ratatui::backend::Backend;
 use ratatui::layout::Rect;
 use ratatui::Terminal;
 
+use crate::cleanup::{execute_cleanup, format_report_text, scan_cleanup_items, CleanupItem, RiskLevel};
 use crate::sudo::SudoManager;
 use crate::sys::{current_user, is_macos, run_shell, shell_quote};
 use crate::tabs::docker::DockerTab;
@@ -46,6 +48,12 @@ pub enum Modal {
         lines: Vec<String>,
         scroll: usize,
     },
+    CleanupWizard {
+        loading: bool,
+        spinner_tick: usize,
+        items: Vec<CleanupItem>,
+        cursor: usize,
+    },
 }
 
 /// 마우스 hit-testing용 렌더링 좌표 캐시
@@ -63,6 +71,7 @@ pub struct App {
     pub status_msg: String,
     pub sudo: SudoManager,
     pub modal: Option<Modal>,
+    pub cleanup_rx: Option<Receiver<Vec<CleanupItem>>>,
     pub hit_map: HitMap,
     pub last_overview_tick: Instant,
 
@@ -88,6 +97,7 @@ impl App {
             status_msg: "환영합니다! 숫자키 [1~9, 0], [Tab] 또는 마우스 클릭으로 탭을 전환하세요. ([g]: 빠른메뉴, [A]: sudo 인증)".to_string(),
             sudo: SudoManager::new(),
             modal: None,
+            cleanup_rx: None,
             hit_map: HitMap::default(),
             last_overview_tick: Instant::now(),
             overview,
@@ -128,6 +138,18 @@ impl App {
     }
 
     pub fn periodic_tick(&mut self) {
+        if let Some(Modal::CleanupWizard { loading, spinner_tick, items, .. }) = &mut self.modal {
+            if *loading {
+                *spinner_tick = spinner_tick.wrapping_add(1);
+                if let Some(rx) = &self.cleanup_rx {
+                    if let Ok(scanned) = rx.try_recv() {
+                        *items = scanned;
+                        *loading = false;
+                        self.cleanup_rx = None;
+                    }
+                }
+            }
+        }
         if self.modal.is_none() && self.active_tab == Tab::Storage {
             self.storage.poll_async();
         }
@@ -400,7 +422,26 @@ impl App {
                     scroll: 0,
                 });
             }
+            PendingAction::OpenCleanupWizard => {
+                self.open_cleanup_wizard();
+            }
         }
+    }
+
+    /// 비동기로 용량 확보 마법사 스캔 시작 및 모달 오픈
+    pub fn open_cleanup_wizard(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        self.cleanup_rx = Some(rx);
+        self.modal = Some(Modal::CleanupWizard {
+            loading: true,
+            spinner_tick: 0,
+            items: Vec::new(),
+            cursor: 0,
+        });
+        std::thread::spawn(move || {
+            let items = scan_cleanup_items();
+            let _ = tx.send(items);
+        });
     }
 
     fn handle_modal_key<B: Backend>(&mut self, key: KeyEvent, terminal: &mut Terminal<B>) {
@@ -587,6 +628,120 @@ impl App {
                     }
                     _ => {
                         self.modal = Some(Modal::QuickMenu { selected });
+                    }
+                }
+            }
+            Modal::CleanupWizard {
+                loading,
+                spinner_tick,
+                mut items,
+                mut cursor,
+            } => {
+                if loading {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Char('q') => {
+                            self.cleanup_rx = None;
+                            self.status_msg = "용량 확보 스캔을 취소했습니다.".to_string();
+                        }
+                        _ => {
+                            self.modal = Some(Modal::CleanupWizard {
+                                loading,
+                                spinner_tick,
+                                items,
+                                cursor,
+                            });
+                        }
+                    }
+                    return;
+                }
+
+                match key.code {
+                    KeyCode::Esc | KeyCode::Char('q') => {
+                        self.status_msg = "용량 확보 마법사를 닫았습니다.".to_string();
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        cursor = cursor.saturating_sub(1);
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                        });
+                    }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        if cursor + 1 < items.len() {
+                            cursor += 1;
+                        }
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                        });
+                    }
+                    KeyCode::Char(' ') => {
+                        if let Some(it) = items.get_mut(cursor) {
+                            it.selected = !it.selected;
+                        }
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                        });
+                    }
+                    KeyCode::Char('a') | KeyCode::Char('A') => {
+                        let any_unselected_safe = items
+                            .iter()
+                            .any(|i| i.risk == RiskLevel::Safe && !i.selected);
+                        for it in &mut items {
+                            if it.risk == RiskLevel::Safe {
+                                it.selected = any_unselected_safe;
+                            }
+                        }
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                        });
+                    }
+                    KeyCode::Enter => {
+                        let sel_cnt = items.iter().filter(|i| i.selected).count();
+                        if sel_cnt == 0 {
+                            self.status_msg = "선택된 정리 항목이 없습니다. [Space]로 항목을 선택하세요.".to_string();
+                            self.modal = Some(Modal::CleanupWizard {
+                                loading,
+                                spinner_tick,
+                                items,
+                                cursor,
+                            });
+                        } else {
+                            let est: u64 = items
+                                .iter()
+                                .filter(|i| i.selected)
+                                .map(|i| i.size_bytes)
+                                .sum();
+                            let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
+                            let sudo_note = if need_sudo { " (sudo 권한 필요)" } else { "" };
+                            self.modal = Some(Modal::Confirm {
+                                message: format!(
+                                    "선택한 {}건(약 {})을 정리하시겠습니까?{}",
+                                    sel_cnt,
+                                    crate::sys::format_bytes(est),
+                                    sudo_note
+                                ),
+                                kind: DialogKind::CleanupExecute(items),
+                            });
+                        }
+                    }
+                    _ => {
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                        });
                     }
                 }
             }
@@ -994,6 +1149,25 @@ impl App {
                 reload_active_tab: true,
                 status_after: Some(format!("'{}' 항목을 삭제했습니다.", path)),
             })),
+            DialogKind::CleanupExecute(items) => {
+                let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
+                if need_sudo && !self.sudo.has_access() {
+                    return PendingAction::NeedSudoThen(Box::new(PendingAction::NeedConfirm {
+                        message: "sudo 인증 완료. 선택한 용량 확보 정리를 지금 실행할까요?".to_string(),
+                        kind: DialogKind::CleanupExecute(items),
+                    }));
+                }
+                let report = execute_cleanup(&items, &mut self.sudo);
+                self.storage.invalidate();
+                self.status_msg = format!(
+                    "용량 정리 완료: 성공 {}건 / 실패 {}건",
+                    report.executed, report.failed
+                );
+                PendingAction::ShowDetail {
+                    title: "용량 확보 정리 결과".to_string(),
+                    content: format_report_text(&report),
+                }
+            }
             DialogKind::SchedCronAddConfirm(sched, cmd) => {
                 let entry = format!("{} {}", sched, cmd);
                 let _ = run_shell(&format!("(crontab -l 2>/dev/null || true; printf '%s\\n' {}) | crontab -", shell_quote(&entry)));

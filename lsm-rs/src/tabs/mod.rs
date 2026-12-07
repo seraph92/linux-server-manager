@@ -140,6 +140,7 @@ pub enum DialogKind {
     StorageVacuumJournal,
     StorageCleanCache,
     StorageDelete(String),
+    CleanupExecute(Vec<crate::cleanup::CleanupItem>),
     // Scheduler 탭
     SchedCronSchedule,
     SchedCronCommand(String),
@@ -183,6 +184,7 @@ pub enum PendingAction {
         title: String,
         content: String,
     },
+    OpenCleanupWizard,
 }
 
 /// 공통 목록 네비게이션 키 이벤트

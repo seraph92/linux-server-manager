@@ -1,0 +1,588 @@
+// macOS 및 Linux 디스크 용량 확보 스캐너, 안전 정리 실행기 및 CLI 리포트 모듈
+use std::io::{self, Write};
+use std::path::Path;
+
+use sysinfo::Disks;
+
+use crate::sudo::SudoManager;
+use crate::sys::{command_exists, fit_width, format_bytes, is_macos, run_cmd, run_cmd_ok, run_shell, shell_quote};
+
+/// 정리 항목의 안전 등급
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RiskLevel {
+    /// 자동 재생성되므로 안전하게 바로 정리 가능한 항목
+    Safe,
+    /// 사용자 확인 후 선택 정리를 권장하는 항목
+    Confirm,
+    /// sudo 권한이 필요하거나 시스템 동작에 유의가 필요한 항목
+    Caution,
+}
+
+impl RiskLevel {
+    pub fn badge(self) -> &'static str {
+        match self {
+            RiskLevel::Safe => "[안전]",
+            RiskLevel::Confirm => "[확인]",
+            RiskLevel::Caution => "[주의]",
+        }
+    }
+}
+
+/// 용량 확보 대상 항목
+#[derive(Debug, Clone)]
+pub struct CleanupItem {
+    #[allow(dead_code)]
+    pub id: &'static str,
+    pub title: String,
+    #[allow(dead_code)]
+    pub detail: String,
+    pub risk: RiskLevel,
+    pub size_bytes: u64,
+    pub extra_badge: Option<String>,
+    pub selected: bool,
+    pub needs_sudo: bool,
+    pub command: String,
+}
+
+impl CleanupItem {
+    pub fn new(
+        id: &'static str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        risk: RiskLevel,
+        size_bytes: u64,
+        extra_badge: Option<String>,
+        needs_sudo: bool,
+        command: impl Into<String>,
+    ) -> Self {
+        let selected = risk == RiskLevel::Safe && (size_bytes > 0 || extra_badge.is_some());
+        Self {
+            id,
+            title: title.into(),
+            detail: detail.into(),
+            risk,
+            size_bytes,
+            extra_badge,
+            selected,
+            needs_sudo,
+            command: command.into(),
+        }
+    }
+}
+
+/// 정리 작업 실행 후 결과 리포트
+#[derive(Debug, Clone)]
+pub struct CleanupReport {
+    pub executed: usize,
+    pub failed: usize,
+    pub estimated_bytes: u64,
+    pub before_free_bytes: u64,
+    pub after_free_bytes: u64,
+    pub logs: Vec<String>,
+}
+
+/// 루트 파일시스템(macOS는 /System/Volumes/Data 우선)의 현재 여유 공간(바이트) 조회
+pub fn root_free_bytes() -> u64 {
+    let disks = Disks::new_with_refreshed_list();
+    if is_macos() {
+        if let Some(d) = disks
+            .list()
+            .iter()
+            .find(|d| d.mount_point().to_string_lossy() == "/System/Volumes/Data")
+        {
+            return d.available_space();
+        }
+    }
+    disks
+        .list()
+        .iter()
+        .find(|d| d.mount_point().to_string_lossy() == "/")
+        .map(|d| d.available_space())
+        .unwrap_or(0)
+}
+
+/// `du -sk <path>` 출력에서 KB 값을 파싱해 바이트 단위로 변환
+pub fn parse_du_sk_kb(output: &str) -> u64 {
+    output
+        .split_whitespace()
+        .next()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|kb| kb.saturating_mul(1024))
+        .unwrap_or(0)
+}
+
+/// `tmutil listlocalsnapshots /` 출력에서 스냅샷 개수 파싱
+pub fn parse_tmutil_snapshot_count(output: &str) -> usize {
+    output
+        .lines()
+        .filter(|l| l.trim().starts_with("com.apple.TimeMachine."))
+        .count()
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    if !path.exists() {
+        return 0;
+    }
+    let q = shell_quote(&path.to_string_lossy());
+    run_shell(&format!("du -sk {} 2>/dev/null", q))
+        .map(|s| parse_du_sk_kb(&s))
+        .unwrap_or(0)
+}
+
+fn find_files_size_bytes(script: &str) -> u64 {
+    run_shell(script)
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+/// 현재 OS 환경에 맞는 정리 가능 항목과 예상 용량 스캔
+pub fn scan_cleanup_items() -> Vec<CleanupItem> {
+    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+    let home_path = Path::new(&home);
+    let mut items = Vec::new();
+
+    if is_macos() {
+        // 1. Homebrew 캐시
+        if command_exists("brew") {
+            let brew_cache = home_path.join("Library/Caches/Homebrew");
+            let sz = dir_size_bytes(&brew_cache);
+            items.push(CleanupItem::new(
+                "brew_cache",
+                "Homebrew 캐시 정리 (brew cleanup)",
+                "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
+                RiskLevel::Safe,
+                sz,
+                None,
+                false,
+                "brew cleanup --prune=all -s 2>/dev/null || true",
+            ));
+        }
+
+        // 2. 개발자 패키지 매니저 캐시 (npm / uv / pip / gradle / cargo)
+        let dev_dirs = [
+            home_path.join(".npm"),
+            home_path.join(".cache/pip"),
+            home_path.join(".cache/uv"),
+            home_path.join(".gradle/caches"),
+            home_path.join(".cargo/registry/cache"),
+        ];
+        let dev_sz: u64 = dev_dirs.iter().map(|p| dir_size_bytes(p)).sum();
+        items.push(CleanupItem::new(
+            "dev_caches",
+            "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
+            "재다운로드 가능한 빌드·패키지 캐시 정리",
+            RiskLevel::Safe,
+            dev_sz,
+            None,
+            false,
+            "command -v npm >/dev/null 2>&1 && npm cache clean --force 2>/dev/null || true; \
+             command -v uv >/dev/null 2>&1 && uv cache clean 2>/dev/null || true; \
+             command -v pip3 >/dev/null 2>&1 && pip3 cache purge 2>/dev/null || true; \
+             rm -rf \"$HOME/.gradle/caches\" \"$HOME/.cargo/registry/cache\" 2>/dev/null || true",
+        ));
+
+        // 3. 사용자 로그 & 크래시 리포트 (7일+)
+        let log_sz = find_files_size_bytes(
+            "find \"$HOME/Library/Logs\" -type f -mtime +7 -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        );
+        items.push(CleanupItem::new(
+            "user_logs",
+            "사용자 로그 & 크래시 리포트 (7일 이상)",
+            "~/Library/Logs 내 7일 지난 오래된 로그 파일 삭제",
+            RiskLevel::Safe,
+            log_sz,
+            None,
+            false,
+            "find \"$HOME/Library/Logs\" -type f -mtime +7 -delete 2>/dev/null || true",
+        ));
+
+        // 4. 휴지통 비우기
+        let trash_sz = dir_size_bytes(&home_path.join(".Trash"));
+        items.push(CleanupItem::new(
+            "trash",
+            "휴지통 비우기 (~/.Trash)",
+            "휴지통에 남아 있는 삭제 대기 파일 영구 제거",
+            RiskLevel::Safe,
+            trash_sz,
+            None,
+            false,
+            "find \"$HOME/.Trash\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true",
+        ));
+
+        // 5. /tmp 오래된 사용자 임시 파일
+        let tmp_sz = find_files_size_bytes(
+            "find /tmp -mindepth 1 -type f -mtime +7 -user \"$USER\" -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        );
+        items.push(CleanupItem::new(
+            "tmp_old",
+            "/tmp 오래된 임시 파일 (7일 이상)",
+            "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+            RiskLevel::Safe,
+            tmp_sz,
+            None,
+            false,
+            "find /tmp -mindepth 1 -mtime +7 -user \"$USER\" -delete 2>/dev/null || true",
+        ));
+
+        // 6. ~/Downloads 오래된 설치 파일 (.dmg/.pkg/.zip, 30일+)
+        let dl_sz = find_files_size_bytes(
+            "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        );
+        items.push(CleanupItem::new(
+            "downloads_installers",
+            "Downloads 오래된 설치 파일 (30일+ .dmg/.pkg/.zip)",
+            "~/Downloads 내 30일 이상 지난 설치 이미지/압축 파일 삭제",
+            RiskLevel::Confirm,
+            dl_sz,
+            None,
+            false,
+            "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -delete 2>/dev/null || true",
+        ));
+
+        // 7. Xcode DerivedData & 미사용 시뮬레이터
+        let derived_dir = home_path.join("Library/Developer/Xcode/DerivedData");
+        if derived_dir.exists() || command_exists("xcrun") {
+            let xcode_sz = dir_size_bytes(&derived_dir);
+            if xcode_sz > 0 || derived_dir.exists() {
+                items.push(CleanupItem::new(
+                    "xcode_derived",
+                    "Xcode DerivedData & 미사용 시뮬레이터",
+                    "빌드 중간 산출물(DerivedData) 및 사용 불가 시뮬레이터 제거",
+                    RiskLevel::Confirm,
+                    xcode_sz,
+                    None,
+                    false,
+                    "rm -rf \"$HOME/Library/Developer/Xcode/DerivedData\"/* 2>/dev/null || true; \
+                     command -v xcrun >/dev/null 2>&1 && xcrun simctl delete unavailable 2>/dev/null || true",
+                ));
+            }
+        }
+
+        // 8. ~/Library/Caches 14일+ 미사용 앱 캐시 파일
+        let old_cache_sz = find_files_size_bytes(
+            "find \"$HOME/Library/Caches\" -type f -mtime +14 -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        );
+        items.push(CleanupItem::new(
+            "user_app_caches_old",
+            "앱 캐시 오래된 파일 정리 (~/Library/Caches 14일+)",
+            "14일 이상 접근하지 않은 앱 캐시 파일만 선별 삭제",
+            RiskLevel::Confirm,
+            old_cache_sz,
+            None,
+            false,
+            "find \"$HOME/Library/Caches\" -type f -mtime +14 -delete 2>/dev/null || true",
+        ));
+
+        // 9. Docker 미사용 이미지/빌드 캐시
+        if command_exists("docker") && run_cmd_ok("docker", &["info"]).is_some() {
+            items.push(CleanupItem::new(
+                "docker_prune",
+                "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
+                "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                RiskLevel::Confirm,
+                0,
+                Some("Docker 활성".to_string()),
+                false,
+                "docker system prune -af 2>/dev/null || true",
+            ));
+        }
+
+        // 10. APFS Time Machine 로컬 스냅샷 (sudo 필요)
+        if let Some(snaps) = run_cmd("tmutil", &["listlocalsnapshots", "/"]) {
+            let cnt = parse_tmutil_snapshot_count(&snaps);
+            if cnt > 0 {
+                items.push(CleanupItem::new(
+                    "apfs_snapshots",
+                    "APFS Time Machine 로컬 스냅샷 정리 (tmutil)",
+                    "시스템 데이터 용량을 점유하는 로컬 스냅샷 축소(최대 10GB)",
+                    RiskLevel::Caution,
+                    0,
+                    Some(format!("스냅샷 {}개", cnt)),
+                    true,
+                    "tmutil thinlocalsnapshots / 10000000000 4",
+                ));
+            }
+        }
+    } else {
+        // Linux 항목
+        if command_exists("apt-get") {
+            let apt_sz = dir_size_bytes(Path::new("/var/cache/apt/archives"));
+            items.push(CleanupItem::new(
+                "apt_cache",
+                "APT 패키지 캐시 및 불필요 의존성 정리",
+                "apt-get clean && apt-get autoremove -y",
+                RiskLevel::Safe,
+                apt_sz,
+                None,
+                true,
+                "apt-get clean && apt-get autoremove -y",
+            ));
+        }
+
+        if command_exists("journalctl") {
+            items.push(CleanupItem::new(
+                "journal_vacuum",
+                "systemd 저널 로그 정리 (7일 이전)",
+                "journalctl --vacuum-time=7d",
+                RiskLevel::Safe,
+                0,
+                Some("7일+".to_string()),
+                true,
+                "journalctl --vacuum-time=7d",
+            ));
+        }
+
+        let dev_dirs = [
+            home_path.join(".npm"),
+            home_path.join(".cache/pip"),
+            home_path.join(".cache/uv"),
+            home_path.join(".gradle/caches"),
+            home_path.join(".cargo/registry/cache"),
+        ];
+        let dev_sz: u64 = dev_dirs.iter().map(|p| dir_size_bytes(p)).sum();
+        items.push(CleanupItem::new(
+            "dev_caches",
+            "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
+            "재다운로드 가능한 빌드·패키지 캐시 정리",
+            RiskLevel::Safe,
+            dev_sz,
+            None,
+            false,
+            "command -v npm >/dev/null 2>&1 && npm cache clean --force 2>/dev/null || true; \
+             command -v uv >/dev/null 2>&1 && uv cache clean 2>/dev/null || true; \
+             command -v pip3 >/dev/null 2>&1 && pip3 cache purge 2>/dev/null || true; \
+             rm -rf \"$HOME/.gradle/caches\" \"$HOME/.cargo/registry/cache\" 2>/dev/null || true",
+        ));
+
+        let tmp_sz = find_files_size_bytes(
+            "find /tmp -mindepth 1 -type f -mtime +7 -user \"$USER\" -printf '%s\\n' 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        );
+        items.push(CleanupItem::new(
+            "tmp_old",
+            "/tmp 오래된 임시 파일 (7일 이상)",
+            "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+            RiskLevel::Safe,
+            tmp_sz,
+            None,
+            false,
+            "find /tmp -mindepth 1 -mtime +7 -user \"$USER\" -delete 2>/dev/null || true",
+        ));
+
+        if command_exists("docker") && run_cmd_ok("docker", &["info"]).is_some() {
+            items.push(CleanupItem::new(
+                "docker_prune",
+                "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
+                "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                RiskLevel::Confirm,
+                0,
+                Some("Docker 활성".to_string()),
+                false,
+                "docker system prune -af 2>/dev/null || true",
+            ));
+        }
+    }
+
+    items
+}
+
+/// 선택된 항목 정리 실행 및 전/후 디스크 여유 공간 비교 리포트 생성
+pub fn execute_cleanup(items: &[CleanupItem], sudo: &mut SudoManager) -> CleanupReport {
+    let before = root_free_bytes();
+    let mut executed = 0usize;
+    let mut failed = 0usize;
+    let mut estimated_bytes = 0u64;
+    let mut logs = Vec::new();
+
+    for item in items.iter().filter(|i| i.selected) {
+        estimated_bytes = estimated_bytes.saturating_add(item.size_bytes);
+        let ok = if item.needs_sudo {
+            match sudo.run_privileged_sh(&item.command) {
+                Ok(out) => out.status.success(),
+                Err(e) => {
+                    logs.push(format!("✖ {} — 권한 오류: {}", item.title, e));
+                    failed += 1;
+                    continue;
+                }
+            }
+        } else {
+            run_shell(&item.command).is_some()
+        };
+
+        if ok {
+            executed += 1;
+            let sz_txt = item
+                .extra_badge
+                .clone()
+                .unwrap_or_else(|| format_bytes(item.size_bytes));
+            logs.push(format!("✔ {} ({})", item.title, sz_txt));
+        } else {
+            failed += 1;
+            logs.push(format!("✖ {} — 실행 실패", item.title));
+        }
+    }
+
+    let after = root_free_bytes();
+    CleanupReport {
+        executed,
+        failed,
+        estimated_bytes,
+        before_free_bytes: before,
+        after_free_bytes: after,
+        logs,
+    }
+}
+
+/// 정리 리포트를 사람 읽기 쉬운 텍스트로 포맷팅
+pub fn format_report_text(report: &CleanupReport) -> String {
+    let freed = report.after_free_bytes.saturating_sub(report.before_free_bytes);
+    let mut s = String::new();
+    s.push_str("━━ 디스크 용량 확보 정리 결과 ━━\n\n");
+    s.push_str(&format!(
+        "• 실행 항목 : 성공 {}건 / 실패 {}건\n",
+        report.executed, report.failed
+    ));
+    s.push_str(&format!(
+        "• 예상 확보 : {}\n",
+        format_bytes(report.estimated_bytes)
+    ));
+    s.push_str(&format!(
+        "• 여유 공간 : {} → {} (실제 확보: +{})\n\n",
+        format_bytes(report.before_free_bytes),
+        format_bytes(report.after_free_bytes),
+        format_bytes(freed)
+    ));
+    s.push_str("[세부 내역]\n");
+    for line in &report.logs {
+        s.push_str(&format!("  {}\n", line));
+    }
+    s
+}
+
+/// CLI `lsm-rs clean [--dry-run]` 실행기
+pub fn run_clean_cli(dry_run: bool) {
+    println!("━━ 디스크 용량 확보 가능 항목 스캔 중... ━━");
+    let mut items = scan_cleanup_items();
+    let mut safe_total = 0u64;
+    let mut all_total = 0u64;
+
+    println!(
+        "\n{:<4} {:<8} {:<44} {:>12}",
+        "선택", "등급", "정리 항목", "예상 용량"
+    );
+    println!("{}", "─".repeat(74));
+
+    for item in &items {
+        all_total = all_total.saturating_add(item.size_bytes);
+        if item.selected {
+            safe_total = safe_total.saturating_add(item.size_bytes);
+        }
+        let mark = if item.selected { "[x]" } else { "[ ]" };
+        let sz_str = if item.size_bytes > 0 {
+            format_bytes(item.size_bytes)
+        } else {
+            item.extra_badge
+                .clone()
+                .unwrap_or_else(|| "0 B".to_string())
+        };
+        println!(
+            "{:<4} {:<8} {:<44} {:>12}",
+            mark,
+            item.risk.badge(),
+            fit_width(&item.title, 44),
+            sz_str
+        );
+    }
+
+    println!("{}", "─".repeat(74));
+    println!(
+        "기본 선택([안전]) 예상 확보: {}  │  전체 측정 합계: {}  │  현재 여유: {}",
+        format_bytes(safe_total),
+        format_bytes(all_total),
+        format_bytes(root_free_bytes())
+    );
+
+    if dry_run {
+        println!("\n(--dry-run 모드: 실제 삭제는 수행하지 않았습니다. 대화형 선택 정리는 `lsm-rs --tab 8` 후 [w] 키를 사용하세요.)");
+        return;
+    }
+
+    let selected_cnt = items.iter().filter(|i| i.selected).count();
+    if selected_cnt == 0 {
+        println!("\n기본 선택된 [안전] 정리 항목에 확보 가능한 용량이 없습니다.");
+        return;
+    }
+
+    print!(
+        "\n기본 선택된 [안전] 항목 {}건(약 {})을 지금 정리하시겠습니까? [y/N]: ",
+        selected_cnt,
+        format_bytes(safe_total)
+    );
+    let _ = io::stdout().flush();
+    let mut answer = String::new();
+    if io::stdin().read_line(&mut answer).is_err() {
+        return;
+    }
+    let ans = answer.trim().to_lowercase();
+    if ans != "y" && ans != "yes" {
+        println!("취소되었습니다.");
+        return;
+    }
+
+    let mut sudo = SudoManager::new();
+    let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
+    if need_sudo && !sudo.has_access() {
+        println!("관리자(sudo) 권한이 필요한 항목은 건너뛰거나 터미널 sudo 인증이 필요합니다.");
+    }
+    // CLI 비대화형 안전장치: sudo 미인증 상태면 needs_sudo 항목 제외
+    if need_sudo && !sudo.has_access() {
+        for item in &mut items {
+            if item.needs_sudo {
+                item.selected = false;
+            }
+        }
+    }
+
+    let report = execute_cleanup(&items, &mut sudo);
+    println!("\n{}", format_report_text(&report));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_du_sk_kb_and_tmutil() {
+        assert_eq!(parse_du_sk_kb("2048\t/Users/test/Library/Caches\n"), 2048 * 1024);
+        assert_eq!(parse_du_sk_kb(""), 0);
+
+        let snaps = "\
+Snapshots for disk /:
+com.apple.TimeMachine.2026-12-01-120000.local
+com.apple.TimeMachine.2026-12-02-120000.local
+";
+        assert_eq!(parse_tmutil_snapshot_count(snaps), 2);
+        assert_eq!(parse_tmutil_snapshot_count("Snapshots for disk /:\n"), 0);
+    }
+
+    #[test]
+    fn test_cleanup_item_default_selection_and_report() {
+        let safe_nonempty = CleanupItem::new("a", "Safe", "", RiskLevel::Safe, 1024, None, false, "true");
+        let safe_empty = CleanupItem::new("b", "Safe0", "", RiskLevel::Safe, 0, None, false, "true");
+        let confirm_item = CleanupItem::new("c", "Confirm", "", RiskLevel::Confirm, 4096, None, false, "true");
+        assert!(safe_nonempty.selected);
+        assert!(!safe_empty.selected);
+        assert!(!confirm_item.selected);
+
+        let report = CleanupReport {
+            executed: 2,
+            failed: 0,
+            estimated_bytes: 1024 * 1024 * 100,
+            before_free_bytes: 10 * 1024 * 1024 * 1024,
+            after_free_bytes: 11 * 1024 * 1024 * 1024,
+            logs: vec!["✔ 테스트 (100.0 MB)".to_string()],
+        };
+        let txt = format_report_text(&report);
+        assert!(txt.contains("성공 2건 / 실패 0건"));
+        assert!(txt.contains("실제 확보: +1.0 GB"));
+    }
+}

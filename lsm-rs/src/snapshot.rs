@@ -48,5 +48,6 @@ pub fn run_subcommand(cmd: SubCmd) {
             let mut sudo = SudoManager::new();
             println!("{}", build_system_hw_report(&mut sudo));
         }
+        SubCmd::Clean { dry_run } => crate::cleanup::run_clean_cli(dry_run),
     }
 }

@@ -7,7 +7,8 @@ use ratatui::Frame;
 use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Modal};
-use crate::sys::{hostname, is_macos, now_hms};
+use crate::cleanup::RiskLevel;
+use crate::sys::{fit_width, format_bytes, hostname, is_macos, now_hms};
 use crate::tabs::Tab;
 
 /// 전체 화면 프레임 렌더링 및 마우스 hit-map 갱신
@@ -168,7 +169,7 @@ fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
         Tab::Docker => "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리",
         Tab::Packages => "[↑/↓]이동 [v]모드 [/]검색 [u]갱신 [U]전체업그레이드 [s]업데이트 [i/x/a]",
         Tab::Security => "[u]로그인이력 [f]SUID감사 [w]리포트저장 [r]재점검",
-        Tab::Storage => "[↑/↓]이동 [Enter/u]진입/상위 [p]경로 [v]대용량 [l/c/x]정리 [b]블록",
+        Tab::Storage => "[↑/↓]이동 [w]용량확보 [Enter/u]진입/상위 [p]경로 [v]대용량 [l/c/x]정리 [b]블록",
         Tab::Scheduler => "[↑/↓]이동 [v]모드 [a]추가 [x]삭제 [t]테스트 [E]편집 [Enter]상세",
         Tab::Hardware => "[↑/↓]이동 [v]필터 [Enter]상세 [s]SMART [p]H/W스펙 [c]CPU [l]USB로그",
     };
@@ -314,6 +315,122 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 ),
                 popup,
             );
+        }
+        Modal::CleanupWizard {
+            loading,
+            spinner_tick,
+            items,
+            cursor,
+        } => {
+            let popup = centered_rect(82, 76, area);
+            f.render_widget(Clear, popup);
+
+            if *loading {
+                const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+                let spin = SPINNER[*spinner_tick % SPINNER.len()];
+                let body = vec![
+                    Line::from(""),
+                    Line::from(vec![
+                        Span::styled(
+                            format!(" {} ", spin),
+                            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                        ),
+                        Span::styled(
+                            "정리 가능한 캐시, 로그, 임시 파일 및 스냅샷 용량을 스캔하고 있습니다...",
+                            Style::default().fg(Color::Yellow),
+                        ),
+                    ]),
+                    Line::from(""),
+                    Line::from(Span::styled(
+                        "   [ESC] 취소",
+                        Style::default().fg(Color::DarkGray),
+                    )),
+                ];
+                f.render_widget(
+                    Paragraph::new(body).block(
+                        Block::default()
+                            .title(" 🧹 디스크 용량 확보 마법사 (Cleanup Wizard) ")
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Cyan)),
+                    ),
+                    popup,
+                );
+                return;
+            }
+
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(5), Constraint::Length(3)])
+                .split(popup);
+
+            let list_items: Vec<ListItem> = items
+                .iter()
+                .map(|it| {
+                    let check = if it.selected { "[x]" } else { "[ ]" };
+                    let (badge, b_col) = match it.risk {
+                        RiskLevel::Safe => ("[안전]", Color::Green),
+                        RiskLevel::Confirm => ("[확인]", Color::Yellow),
+                        RiskLevel::Caution => ("[주의]", Color::Red),
+                    };
+                    let sz_txt = if it.size_bytes > 0 {
+                        format_bytes(it.size_bytes)
+                    } else {
+                        it.extra_badge
+                            .clone()
+                            .unwrap_or_else(|| "0 B".to_string())
+                    };
+                    ListItem::new(Line::from(vec![
+                        Span::raw(format!(" {} ", check)),
+                        Span::styled(format!("{} ", badge), Style::default().fg(b_col).add_modifier(Modifier::BOLD)),
+                        Span::raw(format!("{} ", fit_width(&it.title, 44))),
+                        Span::styled(format!("{:>12}", sz_txt), Style::default().fg(Color::Cyan)),
+                    ]))
+                })
+                .collect();
+
+            let list = List::new(list_items)
+                .block(
+                    Block::default()
+                        .title(" 🧹 디스크 용량 확보 마법사 (체크 후 Enter로 정리) ")
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                )
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(25, 65, 110))
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("▶");
+            let mut state = ListState::default();
+            if !items.is_empty() {
+                state.select(Some(*cursor));
+            }
+            f.render_stateful_widget(list, chunks[0], &mut state);
+
+            let selected_bytes: u64 = items.iter().filter(|i| i.selected).map(|i| i.size_bytes).sum();
+            let selected_cnt = items.iter().filter(|i| i.selected).count();
+            let footer = Paragraph::new(Line::from(vec![
+                Span::styled(
+                    format!(" 선택: {}건 (약 {}) ", selected_cnt, format_bytes(selected_bytes)),
+                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                ),
+                Span::raw("│ "),
+                Span::styled("[Space]", Style::default().fg(Color::Cyan)),
+                Span::raw("선택 "),
+                Span::styled("[a]", Style::default().fg(Color::Cyan)),
+                Span::raw("안전전체 "),
+                Span::styled("[Enter]", Style::default().fg(Color::Cyan)),
+                Span::raw("정리실행 "),
+                Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
+                Span::raw("닫기"),
+            ]))
+            .block(
+                Block::default()
+                    .borders(Borders::ALL)
+                    .border_style(Style::default().fg(Color::DarkGray)),
+            );
+            f.render_widget(footer, chunks[1]);
         }
     }
 }
