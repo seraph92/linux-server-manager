@@ -321,6 +321,7 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             spinner_tick,
             items,
             cursor,
+            preview,
         } => {
             let popup = centered_rect(82, 76, area);
             f.render_widget(Clear, popup);
@@ -434,10 +435,12 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 Span::raw("│ "),
                 Span::styled("[Space]", Style::default().fg(Color::Cyan)),
                 Span::raw("선택 "),
+                Span::styled("[d]", Style::default().fg(Color::Cyan)),
+                Span::raw("대상미리보기 "),
                 Span::styled("[a]", Style::default().fg(Color::Cyan)),
                 Span::raw("안전전체 "),
                 Span::styled("[Enter]", Style::default().fg(Color::Cyan)),
-                Span::raw("정리실행 "),
+                Span::raw("실행 "),
                 Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
                 Span::raw("닫기"),
             ]))
@@ -447,6 +450,25 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                     .border_style(Style::default().fg(Color::DarkGray)),
             );
             f.render_widget(footer, chunks[2]);
+
+            if let Some((pv_title, pv_lines, pv_scroll)) = preview {
+                let pv_popup = centered_rect(88, 84, area);
+                f.render_widget(Clear, pv_popup);
+                let slice: Vec<Line> = pv_lines
+                    .iter()
+                    .skip(*pv_scroll)
+                    .map(|l| Line::from(format!(" {}", l)))
+                    .collect();
+                f.render_widget(
+                    Paragraph::new(slice).block(
+                        Block::default()
+                            .title(format!(" 대상 미리보기: {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter/d 닫기) ", pv_title))
+                            .borders(Borders::ALL)
+                            .border_style(Style::default().fg(Color::Yellow)),
+                    ),
+                    pv_popup,
+                );
+            }
         }
     }
 }

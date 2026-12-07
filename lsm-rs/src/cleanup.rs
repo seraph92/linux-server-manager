@@ -43,6 +43,7 @@ pub struct CleanupItem {
     pub selected: bool,
     pub needs_sudo: bool,
     pub command: String,
+    pub preview_lines: Vec<String>,
 }
 
 impl CleanupItem {
@@ -67,7 +68,13 @@ impl CleanupItem {
             selected,
             needs_sudo,
             command: command.into(),
+            preview_lines: Vec::new(),
         }
+    }
+
+    pub fn with_preview(mut self, lines: Vec<String>) -> Self {
+        self.preview_lines = lines;
+        self
     }
 }
 
@@ -147,16 +154,23 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         if command_exists("brew") {
             let brew_cache = home_path.join("Library/Caches/Homebrew");
             let sz = dir_size_bytes(&brew_cache);
-            items.push(CleanupItem::new(
-                "brew_cache",
-                "Homebrew 캐시 정리 (brew cleanup)",
-                "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
-                RiskLevel::Safe,
-                sz,
-                None,
-                false,
-                "brew cleanup --prune=all -s 2>/dev/null || true",
-            ));
+            let mut pv = Vec::new();
+            if sz > 0 {
+                pv.push(format!("{:>10}  {}", format_bytes(sz), brew_cache.display()));
+            }
+            items.push(
+                CleanupItem::new(
+                    "brew_cache",
+                    "Homebrew 캐시 정리 (brew cleanup)",
+                    "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
+                    RiskLevel::Safe,
+                    sz,
+                    None,
+                    false,
+                    "brew cleanup --prune=all -s 2>/dev/null || true",
+                )
+                .with_preview(pv),
+            );
         }
 
         // 2. 개발자 패키지 매니저 캐시 (npm / uv / pip / gradle / cargo)
@@ -167,112 +181,149 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             home_path.join(".gradle/caches"),
             home_path.join(".cargo/registry/cache"),
         ];
-        let dev_sz: u64 = dev_dirs.iter().map(|p| dir_size_bytes(p)).sum();
-        items.push(CleanupItem::new(
-            "dev_caches",
-            "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
-            "재다운로드 가능한 빌드·패키지 캐시 정리",
-            RiskLevel::Safe,
-            dev_sz,
-            None,
-            false,
-            "command -v npm >/dev/null 2>&1 && npm cache clean --force 2>/dev/null || true; \
-             command -v uv >/dev/null 2>&1 && uv cache clean 2>/dev/null || true; \
-             command -v pip3 >/dev/null 2>&1 && pip3 cache purge 2>/dev/null || true; \
-             rm -rf \"$HOME/.gradle/caches\" \"$HOME/.cargo/registry/cache\" 2>/dev/null || true",
-        ));
+        let mut dev_sz = 0u64;
+        let mut dev_pv = Vec::new();
+        for p in &dev_dirs {
+            let s = dir_size_bytes(p);
+            if s > 0 {
+                dev_sz = dev_sz.saturating_add(s);
+                dev_pv.push(format!("{:>10}  {}", format_bytes(s), p.display()));
+            }
+        }
+        items.push(
+            CleanupItem::new(
+                "dev_caches",
+                "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
+                "재다운로드 가능한 빌드·패키지 캐시 정리",
+                RiskLevel::Safe,
+                dev_sz,
+                None,
+                false,
+                "command -v npm >/dev/null 2>&1 && npm cache clean --force 2>/dev/null || true; \
+                 command -v uv >/dev/null 2>&1 && uv cache clean 2>/dev/null || true; \
+                 command -v pip3 >/dev/null 2>&1 && pip3 cache purge 2>/dev/null || true; \
+                 rm -rf \"$HOME/.gradle/caches\" \"$HOME/.cargo/registry/cache\" 2>/dev/null || true",
+            )
+            .with_preview(dev_pv),
+        );
 
         // 3. 사용자 로그 & 크래시 리포트 (7일+)
-        let log_sz = find_files_size_bytes(
-            "find \"$HOME/Library/Logs\" -type f -mtime +7 -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        let (log_sz, log_pv) = scan_find_preview(
+            "find \"$HOME/Library/Logs\" -type f -mtime +7 -exec stat -f '%z|%Sm|%N' -t '%Y-%m-%d' {} + 2>/dev/null",
+            50,
         );
-        items.push(CleanupItem::new(
-            "user_logs",
-            "사용자 로그 & 크래시 리포트 (7일 이상)",
-            "~/Library/Logs 내 7일 지난 오래된 로그 파일 삭제",
-            RiskLevel::Safe,
-            log_sz,
-            None,
-            false,
-            "find \"$HOME/Library/Logs\" -type f -mtime +7 -delete 2>/dev/null || true",
-        ));
+        items.push(
+            CleanupItem::new(
+                "user_logs",
+                "사용자 로그 & 크래시 리포트 (7일 이상)",
+                "~/Library/Logs 내 7일 지난 오래된 로그 파일 삭제",
+                RiskLevel::Safe,
+                log_sz,
+                None,
+                false,
+                "find \"$HOME/Library/Logs\" -type f -mtime +7 -delete 2>/dev/null || true",
+            )
+            .with_preview(log_pv),
+        );
 
         // 4. 휴지통 비우기
-        let trash_sz = dir_size_bytes(&home_path.join(".Trash"));
-        items.push(CleanupItem::new(
-            "trash",
-            "휴지통 비우기 (~/.Trash)",
-            "휴지통에 남아 있는 삭제 대기 파일 영구 제거",
-            RiskLevel::Safe,
-            trash_sz,
-            None,
-            false,
-            "find \"$HOME/.Trash\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true",
-        ));
+        let trash_dir = home_path.join(".Trash");
+        let trash_sz = dir_size_bytes(&trash_dir);
+        let trash_pv = run_shell("du -sh \"$HOME/.Trash\"/* 2>/dev/null | sort -hr | head -n 40")
+            .map(|s| s.lines().map(|l| format!("  {}", l)).collect())
+            .unwrap_or_default();
+        items.push(
+            CleanupItem::new(
+                "trash",
+                "휴지통 비우기 (~/.Trash)",
+                "휴지통에 남아 있는 삭제 대기 파일 영구 제거",
+                RiskLevel::Safe,
+                trash_sz,
+                None,
+                false,
+                "find \"$HOME/.Trash\" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true",
+            )
+            .with_preview(trash_pv),
+        );
 
         // 5. /tmp 오래된 사용자 임시 파일
-        let tmp_sz = find_files_size_bytes(
-            "find /tmp -mindepth 1 -type f -mtime +7 -user \"$USER\" -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        let (tmp_sz, tmp_pv) = scan_find_preview(
+            "find /tmp -mindepth 1 -type f -mtime +7 -user \"$USER\" -exec stat -f '%z|%Sm|%N' -t '%Y-%m-%d' {} + 2>/dev/null",
+            40,
         );
-        items.push(CleanupItem::new(
-            "tmp_old",
-            "/tmp 오래된 임시 파일 (7일 이상)",
-            "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
-            RiskLevel::Safe,
-            tmp_sz,
-            None,
-            false,
-            "find /tmp -mindepth 1 -mtime +7 -user \"$USER\" -delete 2>/dev/null || true",
-        ));
+        items.push(
+            CleanupItem::new(
+                "tmp_old",
+                "/tmp 오래된 임시 파일 (7일 이상)",
+                "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+                RiskLevel::Safe,
+                tmp_sz,
+                None,
+                false,
+                "find /tmp -mindepth 1 -mtime +7 -user \"$USER\" -delete 2>/dev/null || true",
+            )
+            .with_preview(tmp_pv),
+        );
 
         // 6. ~/Downloads 오래된 설치 파일 (.dmg/.pkg/.zip, 30일+)
-        let dl_sz = find_files_size_bytes(
-            "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        let (dl_sz, dl_pv) = scan_find_preview(
+            "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -exec stat -f '%z|%Sm|%N' -t '%Y-%m-%d' {} + 2>/dev/null",
+            80,
         );
-        items.push(CleanupItem::new(
-            "downloads_installers",
-            "Downloads 오래된 설치 파일 (30일+ .dmg/.pkg/.zip)",
-            "~/Downloads 내 30일 이상 지난 설치 이미지/압축 파일 삭제",
-            RiskLevel::Confirm,
-            dl_sz,
-            None,
-            false,
-            "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -delete 2>/dev/null || true",
-        ));
+        items.push(
+            CleanupItem::new(
+                "downloads_installers",
+                "Downloads 오래된 설치 파일 (30일+ .dmg/.pkg/.zip)",
+                "~/Downloads 내 30일 이상 지난 설치 이미지/압축 파일 ([d]키로 목록 확인)",
+                RiskLevel::Confirm,
+                dl_sz,
+                None,
+                false,
+                "find \"$HOME/Downloads\" -maxdepth 2 -type f -mtime +30 \\( -iname '*.dmg' -o -iname '*.pkg' -o -iname '*.zip' \\) -delete 2>/dev/null || true",
+            )
+            .with_preview(dl_pv),
+        );
 
         // 7. Xcode DerivedData & 미사용 시뮬레이터
         let derived_dir = home_path.join("Library/Developer/Xcode/DerivedData");
         if derived_dir.exists() || command_exists("xcrun") {
             let xcode_sz = dir_size_bytes(&derived_dir);
             if xcode_sz > 0 || derived_dir.exists() {
-                items.push(CleanupItem::new(
-                    "xcode_derived",
-                    "Xcode DerivedData & 미사용 시뮬레이터",
-                    "빌드 중간 산출물(DerivedData) 및 사용 불가 시뮬레이터 제거",
-                    RiskLevel::Confirm,
-                    xcode_sz,
-                    None,
-                    false,
-                    "rm -rf \"$HOME/Library/Developer/Xcode/DerivedData\"/* 2>/dev/null || true; \
-                     command -v xcrun >/dev/null 2>&1 && xcrun simctl delete unavailable 2>/dev/null || true",
-                ));
+                let xcode_pv = run_shell("du -sh \"$HOME/Library/Developer/Xcode/DerivedData\"/* 2>/dev/null | sort -hr | head -n 40")
+                    .map(|s| s.lines().map(|l| format!("  {}", l)).collect())
+                    .unwrap_or_default();
+                items.push(
+                    CleanupItem::new(
+                        "xcode_derived",
+                        "Xcode DerivedData & 미사용 시뮬레이터",
+                        "빌드 중간 산출물(DerivedData) 및 사용 불가 시뮬레이터 제거",
+                        RiskLevel::Confirm,
+                        xcode_sz,
+                        None,
+                        false,
+                        "rm -rf \"$HOME/Library/Developer/Xcode/DerivedData\"/* 2>/dev/null || true; \
+                         command -v xcrun >/dev/null 2>&1 && xcrun simctl delete unavailable 2>/dev/null || true",
+                    )
+                    .with_preview(xcode_pv),
+                );
             }
         }
 
-        // 8. ~/Library/Caches 14일+ 미사용 앱 캐시 파일
-        let old_cache_sz = find_files_size_bytes(
-            "find \"$HOME/Library/Caches\" -type f -mtime +14 -exec stat -f '%z' {} + 2>/dev/null | awk '{s+=$1} END {print s+0}'",
+        // 8. ~/Library/Caches 14일+ 미사용 앱 캐시 파일 (앱 폴더별 합산 미리보기 포함)
+        let (old_cache_sz, old_cache_pv) = scan_old_caches_by_app(home_path);
+        items.push(
+            CleanupItem::new(
+                "user_app_caches_old",
+                "앱 캐시 오래된 파일 정리 (~/Library/Caches 14일+)",
+                "14일 이상 미접근 앱 캐시 파일 선별 삭제 ([d]키로 앱별 용량 확인)",
+                RiskLevel::Confirm,
+                old_cache_sz,
+                None,
+                false,
+                "find \"$HOME/Library/Caches\" -type f -mtime +14 -delete 2>/dev/null || true",
+            )
+            .with_preview(old_cache_pv),
         );
-        items.push(CleanupItem::new(
-            "user_app_caches_old",
-            "앱 캐시 오래된 파일 정리 (~/Library/Caches 14일+)",
-            "14일 이상 접근하지 않은 앱 캐시 파일만 선별 삭제",
-            RiskLevel::Confirm,
-            old_cache_sz,
-            None,
-            false,
-            "find \"$HOME/Library/Caches\" -type f -mtime +14 -delete 2>/dev/null || true",
-        ));
 
         // 9. 브라우저 캐시 & Service Worker
         if let Some(browser_item) = scan_browser_caches(home_path) {
@@ -307,16 +358,24 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         if let Some(snaps) = run_cmd("tmutil", &["listlocalsnapshots", "/"]) {
             let cnt = parse_tmutil_snapshot_count(&snaps);
             if cnt > 0 {
-                items.push(CleanupItem::new(
-                    "apfs_snapshots",
-                    "APFS Time Machine 로컬 스냅샷 정리 (tmutil)",
-                    "시스템 데이터 용량을 점유하는 로컬 스냅샷 축소(최대 10GB)",
-                    RiskLevel::Caution,
-                    0,
-                    Some(format!("스냅샷 {}개", cnt)),
-                    true,
-                    "tmutil thinlocalsnapshots / 10000000000 4",
-                ));
+                let snap_pv: Vec<String> = snaps
+                    .lines()
+                    .filter(|l| l.trim().starts_with("com.apple.TimeMachine."))
+                    .map(|l| format!("  • {}", l.trim()))
+                    .collect();
+                items.push(
+                    CleanupItem::new(
+                        "apfs_snapshots",
+                        "APFS Time Machine 로컬 스냅샷 정리 (tmutil)",
+                        "시스템 데이터 용량을 점유하는 로컬 스냅샷 축소(최대 10GB)",
+                        RiskLevel::Caution,
+                        0,
+                        Some(format!("스냅샷 {}개", cnt)),
+                        true,
+                        "tmutil thinlocalsnapshots / 10000000000 4",
+                    )
+                    .with_preview(snap_pv),
+                );
             }
         }
     } else {
@@ -472,6 +531,7 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
 
     let mut targets: Vec<PathBuf> = Vec::new();
     let mut sample_names: Vec<String> = Vec::new();
+    let mut preview_rows: Vec<(u64, String)> = Vec::new();
     let mut total_bytes = 0u64;
 
     for root in &search_roots {
@@ -502,6 +562,7 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
                 if sample_names.len() < 3 {
                     sample_names.push(name.to_string());
                 }
+                preview_rows.push((sz, p.to_string_lossy().to_string()));
                 targets.push(p);
             }
         }
@@ -511,26 +572,35 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
         return None;
     }
 
+    preview_rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let preview_lines = preview_rows
+        .into_iter()
+        .map(|(sz, path)| format!("{:>10}  {}", format_bytes(sz), path))
+        .collect();
+
     let cmd = targets
         .iter()
         .map(|p| format!("rm -rf {} 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
         .collect::<Vec<_>>()
         .join("; ");
 
-    Some(CleanupItem::new(
-        "app_leftovers",
-        format!("삭제된 앱 잔여 폴더 ({}개, 30일+)", targets.len()),
-        format!(
-            "미설치 번들 잔여물: {}{}",
-            sample_names.join(", "),
-            if targets.len() > 3 { " 등" } else { "" }
-        ),
-        RiskLevel::Confirm,
-        total_bytes,
-        None,
-        false,
-        cmd,
-    ))
+    Some(
+        CleanupItem::new(
+            "app_leftovers",
+            format!("삭제된 앱 잔여 폴더 ({}개, 30일+)", targets.len()),
+            format!(
+                "미설치 번들 잔여물: {}{}",
+                sample_names.join(", "),
+                if targets.len() > 3 { " 등" } else { "" }
+            ),
+            RiskLevel::Confirm,
+            total_bytes,
+            None,
+            false,
+            cmd,
+        )
+        .with_preview(preview_lines),
+    )
 }
 
 /// 2) 오래된 프로젝트 빌드 산출물 (30일+ 미수정 target/, node_modules/, .venv/)
@@ -550,14 +620,22 @@ fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
 
     let mut total_bytes = 0u64;
     let mut sample_names: Vec<String> = Vec::new();
+    let mut preview_rows: Vec<(u64, String)> = Vec::new();
     for p in &found {
-        total_bytes = total_bytes.saturating_add(dir_size_bytes(p));
+        let sz = dir_size_bytes(p);
+        total_bytes = total_bytes.saturating_add(sz);
+        preview_rows.push((sz, p.to_string_lossy().to_string()));
         if sample_names.len() < 3 {
             if let Ok(rel) = p.strip_prefix(home_path) {
                 sample_names.push(format!("~/{}", rel.display()));
             }
         }
     }
+    preview_rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let preview_lines = preview_rows
+        .into_iter()
+        .map(|(sz, path)| format!("{:>10}  {}", format_bytes(sz), path))
+        .collect();
 
     let cmd = found
         .iter()
@@ -565,20 +643,23 @@ fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
         .collect::<Vec<_>>()
         .join("; ");
 
-    Some(CleanupItem::new(
-        "old_build_artifacts",
-        format!("오래된 빌드 산출물 ({}개, 30일+)", found.len()),
-        format!(
-            "target/node_modules/.venv: {}{}",
-            sample_names.join(", "),
-            if found.len() > 3 { " 등" } else { "" }
-        ),
-        RiskLevel::Confirm,
-        total_bytes,
-        None,
-        false,
-        cmd,
-    ))
+    Some(
+        CleanupItem::new(
+            "old_build_artifacts",
+            format!("오래된 빌드 산출물 ({}개, 30일+)", found.len()),
+            format!(
+                "target/node_modules/.venv: {}{}",
+                sample_names.join(", "),
+                if found.len() > 3 { " 등" } else { "" }
+            ),
+            RiskLevel::Confirm,
+            total_bytes,
+            None,
+            false,
+            cmd,
+        )
+        .with_preview(preview_lines),
+    )
 }
 
 fn collect_build_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<PathBuf>) {
@@ -628,12 +709,14 @@ fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
     ];
 
     let mut targets: Vec<PathBuf> = Vec::new();
+    let mut preview_lines: Vec<String> = Vec::new();
     let mut total_bytes = 0u64;
     for p in candidates {
         if p.exists() {
             let sz = dir_size_bytes(&p);
             if sz > 0 {
                 total_bytes = total_bytes.saturating_add(sz);
+                preview_lines.push(format!("{:>10}  {}", format_bytes(sz), p.display()));
                 targets.push(p);
             }
         }
@@ -649,16 +732,82 @@ fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
         .collect::<Vec<_>>()
         .join("; ");
 
-    Some(CleanupItem::new(
-        "browser_caches",
-        "브라우저 캐시 & Service Worker 정리",
-        "Chrome/Safari/Arc/Edge/Brave/Firefox 캐시 (재시작 시 재생성됨)".to_string(),
-        RiskLevel::Confirm,
-        total_bytes,
-        None,
-        false,
-        cmd,
-    ))
+    Some(
+        CleanupItem::new(
+            "browser_caches",
+            "브라우저 캐시 & Service Worker 정리",
+            "Chrome/Safari/Arc/Edge/Brave/Firefox 캐시 (재시작 시 재생성됨)".to_string(),
+            RiskLevel::Confirm,
+            total_bytes,
+            None,
+            false,
+            cmd,
+        )
+        .with_preview(preview_lines),
+    )
+}
+
+/// `find ... stat -f '%z|%Sm|%N'` 결과를 파싱해 총 바이트 + 크기 내림차순 미리보기 목록 반환
+fn scan_find_preview(find_cmd: &str, max_rows: usize) -> (u64, Vec<String>) {
+    let Some(out) = run_shell(find_cmd) else {
+        return (0, Vec::new());
+    };
+    let mut rows: Vec<(u64, String, String)> = Vec::new();
+    let mut total = 0u64;
+    for line in out.lines() {
+        let cols: Vec<&str> = line.splitn(3, '|').collect();
+        if cols.len() == 3 {
+            if let Ok(sz) = cols[0].trim().parse::<u64>() {
+                total = total.saturating_add(sz);
+                rows.push((sz, cols[1].trim().to_string(), cols[2].trim().to_string()));
+            }
+        }
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    let preview = rows
+        .into_iter()
+        .take(max_rows)
+        .map(|(sz, dt, path)| format!("{:>10}  {}  {}", format_bytes(sz), dt, path))
+        .collect();
+    (total, preview)
+}
+
+/// `~/Library/Caches` 내 14일+ 미접근 파일을 앱/하위 폴더별로 합산해 내림차순 미리보기 생성
+fn scan_old_caches_by_app(home_path: &Path) -> (u64, Vec<String>) {
+    let caches_root = home_path.join("Library/Caches");
+    let prefix = format!("{}/", caches_root.to_string_lossy());
+    let Some(out) = run_shell(
+        "find \"$HOME/Library/Caches\" -type f -mtime +14 -exec stat -f '%z|%N' {} + 2>/dev/null",
+    ) else {
+        return (0, Vec::new());
+    };
+    let mut by_app: std::collections::HashMap<String, (u64, usize)> = std::collections::HashMap::new();
+    let mut total = 0u64;
+    for line in out.lines() {
+        let Some((sz_s, path)) = line.split_once('|') else {
+            continue;
+        };
+        let Ok(sz) = sz_s.trim().parse::<u64>() else {
+            continue;
+        };
+        total = total.saturating_add(sz);
+        let rel = path.strip_prefix(&prefix).unwrap_or(path);
+        let app_dir = rel.split('/').next().unwrap_or("(root)").to_string();
+        let entry = by_app.entry(app_dir).or_insert((0, 0));
+        entry.0 = entry.0.saturating_add(sz);
+        entry.1 += 1;
+    }
+    let mut sorted: Vec<(String, u64, usize)> = by_app
+        .into_iter()
+        .map(|(k, (sz, cnt))| (k, sz, cnt))
+        .collect();
+    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    let preview = sorted
+        .into_iter()
+        .take(60)
+        .map(|(app, sz, cnt)| format!("{:>10}  ({:>5}개 파일)  ~/Library/Caches/{}", format_bytes(sz), cnt, app))
+        .collect();
+    (total, preview)
 }
 
 /// 선택된 항목 정리 실행 및 전/후 디스크 여유 공간 비교 리포트 생성
@@ -734,8 +883,8 @@ pub fn format_report_text(report: &CleanupReport) -> String {
     s
 }
 
-/// CLI `lsm-rs clean [--dry-run]` 실행기
-pub fn run_clean_cli(dry_run: bool) {
+/// CLI `lsm-rs clean [--dry-run] [--verbose]` 실행기
+pub fn run_clean_cli(dry_run: bool, verbose: bool) {
     println!("━━ 디스크 용량 확보 가능 항목 스캔 중... ━━");
     let mut items = scan_cleanup_items();
     let mut safe_total = 0u64;
@@ -767,6 +916,14 @@ pub fn run_clean_cli(dry_run: bool) {
             fit_width(&item.title, 44),
             sz_str
         );
+        if verbose && !item.preview_lines.is_empty() {
+            for pv in item.preview_lines.iter().take(15) {
+                println!("       {}", pv);
+            }
+            if item.preview_lines.len() > 15 {
+                println!("       ... 외 {}개 항목", item.preview_lines.len() - 15);
+            }
+        }
     }
 
     println!("{}", "─".repeat(74));
@@ -778,7 +935,7 @@ pub fn run_clean_cli(dry_run: bool) {
     );
 
     if dry_run {
-        println!("\n(--dry-run 모드: 실제 삭제는 수행하지 않았습니다. 대화형 선택 정리는 `lsm-rs --tab 8` 후 [w] 키를 사용하세요.)");
+        println!("\n(--dry-run 모드: 실제 삭제는 수행하지 않았습니다. 세부 목록은 `-v`, 대화형 정리는 `lsm-rs --tab 8` 후 [w]→[d] 키를 사용하세요.)");
         return;
     }
 

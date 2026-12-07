@@ -44,6 +44,9 @@ pub enum SubCmd {
         /// 실제 삭제 없이 확보 가능한 용량만 미리보기 출력
         #[arg(long)]
         dry_run: bool,
+        /// 각 항목별 실제 삭제 대상 파일/폴더 목록도 함께 출력
+        #[arg(short = 'v', long)]
+        verbose: bool,
     },
 }
 
@@ -67,7 +70,13 @@ mod tests {
         assert_eq!(cli_hw.command, Some(SubCmd::Hw));
         let cli_cpu = Cli::parse_from(["lsm-rs", "cpu"]);
         assert_eq!(cli_cpu.command, Some(SubCmd::Cpu));
-        let cli_clean = Cli::parse_from(["lsm-rs", "clean", "--dry-run"]);
-        assert_eq!(cli_clean.command, Some(SubCmd::Clean { dry_run: true }));
+        let cli_clean = Cli::parse_from(["lsm-rs", "clean", "--dry-run", "-v"]);
+        assert_eq!(
+            cli_clean.command,
+            Some(SubCmd::Clean {
+                dry_run: true,
+                verbose: true
+            })
+        );
     }
 }

@@ -131,9 +131,9 @@ cargo build --release
 - `./target/release/lsm-rs hw`: 물리 디스크(HDD/SSD/NVMe) 및 USB 디바이스 (Tab 0)
 - `./target/release/lsm-rs cpu`: CPU 아키텍처, 가상화(Hypervisor/KVM) 및 취약점 리포트
 - `./target/release/lsm-rs sysinfo`: 메인보드, BIOS, 메모리 및 PCIe 하드웨어 스펙
-- `./target/release/lsm-rs clean --dry-run`: macOS/Linux 디스크 용량 확보 가능 항목 미리보기 (`--dry-run` 없이 실행 시 안전 항목 정리)
+- `./target/release/lsm-rs clean --dry-run`: macOS/Linux 디스크 용량 확보 가능 항목 미리보기 (`-v` 추가 시 대상 파일/폴더 목록 출력, `--dry-run` 없이 실행 시 안전 항목 정리)
 
-> 💡 **macOS 용량 확보 마법사**: TUI `[8]` 스토리지 탭에서 **`[w]`** 키를 누르면 Homebrew·개발 캐시·오래된 로그·휴지통·Downloads 설치 파일·브라우저 캐시·삭제된 앱 잔여물·오래된 빌드 산출물(`target`/`node_modules`/`.venv`)·Xcode DerivedData·APFS 로컬 스냅샷 등을 체크박스로 선택해 안전하게 정리할 수 있습니다.
+> 💡 **macOS 용량 확보 마법사**: TUI `[8]` 스토리지 탭에서 **`[w]`** 키를 누르면 Homebrew·개발 캐시·오래된 로그·휴지통·Downloads 설치 파일·브라우저 캐시·삭제된 앱 잔여물·오래된 빌드 산출물(`target`/`node_modules`/`.venv`)·Xcode DerivedData·APFS 로컬 스냅샷 등을 체크박스로 선택해 안전하게 정리할 수 있으며, **`[d]`** 키로 각 항목의 실제 삭제 대상 파일·폴더 목록을 미리 확인할 수 있습니다.
 
 ### 테스트
 ```bash

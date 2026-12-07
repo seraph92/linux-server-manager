@@ -53,6 +53,7 @@ pub enum Modal {
         spinner_tick: usize,
         items: Vec<CleanupItem>,
         cursor: usize,
+        preview: Option<(String, Vec<String>, usize)>,
     },
 }
 
@@ -437,6 +438,7 @@ impl App {
             spinner_tick: 0,
             items: Vec::new(),
             cursor: 0,
+            preview: None,
         });
         std::thread::spawn(move || {
             let items = scan_cleanup_items();
@@ -636,6 +638,7 @@ impl App {
                 spinner_tick,
                 mut items,
                 mut cursor,
+                mut preview,
             } => {
                 if loading {
                     match key.code {
@@ -649,9 +652,46 @@ impl App {
                                 spinner_tick,
                                 items,
                                 cursor,
+                                preview,
                             });
                         }
                     }
+                    return;
+                }
+
+                // 대상 미리보기 오버레이가 열려 있으면 오버레이 스크롤/닫기만 처리
+                if let Some((pv_title, pv_lines, mut pv_scroll)) = preview.take() {
+                    match key.code {
+                        KeyCode::Esc | KeyCode::Enter | KeyCode::Char('q') | KeyCode::Char('d') | KeyCode::Char('i') => {}
+                        KeyCode::Up | KeyCode::Char('k') => {
+                            pv_scroll = pv_scroll.saturating_sub(1);
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::Down | KeyCode::Char('j') => {
+                            if pv_scroll + 1 < pv_lines.len() {
+                                pv_scroll += 1;
+                            }
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::PageUp => {
+                            pv_scroll = pv_scroll.saturating_sub(15);
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        KeyCode::PageDown => {
+                            pv_scroll = (pv_scroll + 15).min(pv_lines.len().saturating_sub(1));
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                        _ => {
+                            preview = Some((pv_title, pv_lines, pv_scroll));
+                        }
+                    }
+                    self.modal = Some(Modal::CleanupWizard {
+                        loading,
+                        spinner_tick,
+                        items,
+                        cursor,
+                        preview,
+                    });
                     return;
                 }
 
@@ -666,6 +706,7 @@ impl App {
                             spinner_tick,
                             items,
                             cursor,
+                            preview: None,
                         });
                     }
                     KeyCode::Down | KeyCode::Char('j') => {
@@ -677,6 +718,7 @@ impl App {
                             spinner_tick,
                             items,
                             cursor,
+                            preview: None,
                         });
                     }
                     KeyCode::Char(' ') => {
@@ -688,6 +730,24 @@ impl App {
                             spinner_tick,
                             items,
                             cursor,
+                            preview: None,
+                        });
+                    }
+                    KeyCode::Char('d') | KeyCode::Char('i') => {
+                        let pv = items.get(cursor).map(|it| {
+                            let lines = if it.preview_lines.is_empty() {
+                                vec![" (미리보기할 세부 파일/폴더가 없거나 용량이 0 B입니다)".to_string()]
+                            } else {
+                                it.preview_lines.clone()
+                            };
+                            (it.title.clone(), lines, 0)
+                        });
+                        self.modal = Some(Modal::CleanupWizard {
+                            loading,
+                            spinner_tick,
+                            items,
+                            cursor,
+                            preview: pv,
                         });
                     }
                     KeyCode::Char('a') | KeyCode::Char('A') => {
@@ -704,6 +764,7 @@ impl App {
                             spinner_tick,
                             items,
                             cursor,
+                            preview: None,
                         });
                     }
                     KeyCode::Enter => {
@@ -715,6 +776,7 @@ impl App {
                                 spinner_tick,
                                 items,
                                 cursor,
+                                preview: None,
                             });
                         } else {
                             let est: u64 = items
@@ -741,6 +803,7 @@ impl App {
                             spinner_tick,
                             items,
                             cursor,
+                            preview: None,
                         });
                     }
                 }
