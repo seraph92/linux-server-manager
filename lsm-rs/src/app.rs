@@ -279,26 +279,119 @@ impl App {
                 return;
             }
             MouseEventKind::ScrollUp => {
-                if let Some(Modal::Detail { scroll, .. }) = &mut self.modal {
-                    *scroll = scroll.saturating_sub(3);
-                    return;
-                }
-                if self.modal.is_none() {
-                    let act = self.dispatch_tab_key(TabNavKey::Up);
-                    self.apply_action(act, terminal);
+                match &mut self.modal {
+                    Some(Modal::Detail { scroll, .. }) => {
+                        *scroll = scroll.saturating_sub(3);
+                    }
+                    Some(Modal::QuickMenu { selected }) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    Some(Modal::CleanupWizard {
+                        loading,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, _, pv_scroll)) = preview {
+                            *pv_scroll = pv_scroll.saturating_sub(3);
+                        } else {
+                            *cursor = cursor.saturating_sub(1);
+                        }
+                    }
+                    Some(Modal::AppUninstaller {
+                        loading,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, _, pv_scroll)) = preview {
+                            *pv_scroll = pv_scroll.saturating_sub(3);
+                        } else {
+                            *cursor = cursor.saturating_sub(1);
+                        }
+                    }
+                    Some(Modal::DuplicateFinder {
+                        loading,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, _, pv_scroll)) = preview {
+                            *pv_scroll = pv_scroll.saturating_sub(3);
+                        } else {
+                            *cursor = cursor.saturating_sub(1);
+                        }
+                    }
+                    None => {
+                        let act = self.dispatch_tab_key(TabNavKey::Up);
+                        self.apply_action(act, terminal);
+                    }
+                    _ => {}
                 }
                 return;
             }
             MouseEventKind::ScrollDown => {
-                if let Some(Modal::Detail { lines, scroll, .. }) = &mut self.modal {
-                    if *scroll + 3 < lines.len() {
-                        *scroll += 3;
+                match &mut self.modal {
+                    Some(Modal::Detail { lines, scroll, .. }) => {
+                        if *scroll + 3 < lines.len() {
+                            *scroll += 3;
+                        }
                     }
-                    return;
-                }
-                if self.modal.is_none() {
-                    let act = self.dispatch_tab_key(TabNavKey::Down);
-                    self.apply_action(act, terminal);
+                    Some(Modal::QuickMenu { selected }) => {
+                        if *selected + 1 < 13 {
+                            *selected += 1;
+                        }
+                    }
+                    Some(Modal::CleanupWizard {
+                        loading,
+                        items,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, pv_lines, pv_scroll)) = preview {
+                            if *pv_scroll + 3 < pv_lines.len() {
+                                *pv_scroll += 3;
+                            }
+                        } else if *cursor + 1 < items.len() {
+                            *cursor += 1;
+                        }
+                    }
+                    Some(Modal::AppUninstaller {
+                        loading,
+                        apps,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, pv_lines, pv_scroll)) = preview {
+                            if *pv_scroll + 3 < pv_lines.len() {
+                                *pv_scroll += 3;
+                            }
+                        } else if *cursor + 1 < apps.len() {
+                            *cursor += 1;
+                        }
+                    }
+                    Some(Modal::DuplicateFinder {
+                        loading,
+                        groups,
+                        cursor,
+                        preview,
+                        ..
+                    }) if !*loading => {
+                        if let Some((_, pv_lines, pv_scroll)) = preview {
+                            if *pv_scroll + 3 < pv_lines.len() {
+                                *pv_scroll += 3;
+                            }
+                        } else if *cursor + 1 < groups.len() {
+                            *cursor += 1;
+                        }
+                    }
+                    None => {
+                        let act = self.dispatch_tab_key(TabNavKey::Down);
+                        self.apply_action(act, terminal);
+                    }
+                    _ => {}
                 }
                 return;
             }
@@ -1788,5 +1881,37 @@ mod tests {
             &mut terminal,
         );
         assert_eq!(app.services.cursor, 2);
+
+        // 5. AppUninstaller 모달에서도 마우스 휠 스크롤이 동작해야 함
+        app.modal = Some(Modal::AppUninstaller {
+            loading: false,
+            spinner_tick: 0,
+            apps: (0..3)
+                .map(|i| InstalledAppInfo {
+                    name: format!("App{}", i),
+                    bundle_id: None,
+                    app_path: std::path::PathBuf::from(format!("/Applications/App{}.app", i)),
+                    app_bytes: 100,
+                    related_paths: vec![],
+                    total_bytes: 100,
+                })
+                .collect(),
+            cursor: 0,
+            preview: None,
+        });
+        app.handle_mouse(
+            MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 20,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            },
+            &mut terminal,
+        );
+        if let Some(Modal::AppUninstaller { cursor, .. }) = app.modal {
+            assert_eq!(cursor, 1);
+        } else {
+            panic!("AppUninstaller modal expected");
+        }
     }
 }

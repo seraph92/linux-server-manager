@@ -1,9 +1,10 @@
-// macOS 설치된 앱(.app) 및 연관 Library 잔여물 완전 삭제기 모듈
+// macOS 설치된 앱(.app) 및 연관 Library 잔여물 완전 삭제기 모듈 (고속 병렬 스캔)
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use crate::cleanup::{parse_du_sk_kb, root_free_bytes};
+use crate::cleanup::root_free_bytes;
 use crate::sudo::SudoManager;
-use crate::sys::{fit_width, format_bytes, is_macos, run_cmd, run_shell, shell_quote};
+use crate::sys::{fit_width, format_bytes, is_macos, run_cmd, shell_quote};
 
 /// 설치된 앱 및 연관 잔여 경로 정보
 #[derive(Debug, Clone)]
@@ -43,20 +44,83 @@ impl InstalledAppInfo {
     }
 }
 
-fn dir_or_file_bytes(path: &Path) -> u64 {
-    if !path.exists() {
+/// 외부 `du` 포크 없이 순수 Rust `read_dir` + `blocks()`로 디스크 점유 바이트 고속 계산
+fn fast_dir_or_file_bytes(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() {
         return 0;
     }
-    if path.is_file() {
-        return std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    if meta.is_file() {
+        return meta.blocks().saturating_mul(512);
     }
-    let q = shell_quote(&path.to_string_lossy());
-    run_shell(&format!("du -sk {} 2>/dev/null", q))
-        .map(|s| parse_du_sk_kb(&s))
-        .unwrap_or(0)
+    if !meta.is_dir() {
+        return 0;
+    }
+    let mut total = 0u64;
+    let mut stack = vec![path.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let Ok(m) = std::fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if m.file_type().is_symlink() {
+                continue;
+            }
+            if m.is_dir() {
+                stack.push(p);
+            } else {
+                total = total.saturating_add(m.blocks().saturating_mul(512));
+            }
+        }
+    }
+    total
 }
 
-/// `/Applications` 및 `~/Applications`의 앱과 연관 Library 파일 스캔 (시스템 기본 앱 제외)
+/// XML Info.plist에서 `plutil` 포크 없이 `CFBundleIdentifier` 추출 (바이너리 plist만 `plutil` 폴백)
+fn extract_bundle_id_fast(plist_path: &Path) -> Option<String> {
+    if !plist_path.is_file() {
+        return None;
+    }
+    if let Ok(bytes) = std::fs::read(plist_path) {
+        if !bytes.starts_with(b"bplist") {
+            let txt = String::from_utf8_lossy(&bytes);
+            if let Some(idx) = txt.find("<key>CFBundleIdentifier</key>") {
+                let after = &txt[idx + "<key>CFBundleIdentifier</key>".len()..];
+                if let Some(s1) = after.find("<string>") {
+                    let val_start = &after[s1 + "<string>".len()..];
+                    if let Some(s2) = val_start.find("</string>") {
+                        let bid = val_start[..s2].trim().to_string();
+                        if !bid.is_empty() {
+                            return Some(bid);
+                        }
+                    }
+                }
+            }
+            return None;
+        }
+    }
+    run_cmd(
+        "plutil",
+        &[
+            "-extract",
+            "CFBundleIdentifier",
+            "raw",
+            "-o",
+            "-",
+            &plist_path.to_string_lossy(),
+        ],
+    )
+    .map(|s| s.trim().to_string())
+    .filter(|s| !s.is_empty())
+}
+
+/// `/Applications` 및 `~/Applications`의 앱과 연관 Library 파일 병렬 고속 스캔
 pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
     if !is_macos() {
         return Vec::new();
@@ -65,56 +129,93 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
     let home_path = Path::new(&home);
     let app_roots = [PathBuf::from("/Applications"), home_path.join("Applications")];
 
-    let mut result = Vec::new();
+    let mut app_paths = Vec::new();
     for root in &app_roots {
         let Ok(entries) = std::fs::read_dir(root) else {
             continue;
         };
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) != Some("app") {
-                continue;
+            if p.extension().and_then(|e| e.to_str()) == Some("app") {
+                app_paths.push(p);
             }
-            let app_name = p
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("App")
-                .to_string();
-            let plist = p.join("Contents/Info.plist");
-            let bundle_id = if plist.is_file() {
-                run_cmd(
-                    "plutil",
-                    &["-extract", "CFBundleIdentifier", "raw", "-o", "-", &plist.to_string_lossy()],
-                )
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-            } else {
-                None
-            };
-
-            let app_bytes = dir_or_file_bytes(&p);
-            let related = find_related_paths(home_path, &app_name, bundle_id.as_deref());
-            let rel_sum: u64 = related.iter().map(|(_, s)| *s).sum();
-            result.push(InstalledAppInfo {
-                name: app_name,
-                bundle_id,
-                app_path: p,
-                app_bytes,
-                related_paths: related,
-                total_bytes: app_bytes.saturating_add(rel_sum),
-            });
         }
     }
+
+    if app_paths.is_empty() {
+        return Vec::new();
+    }
+
+    // Group Containers / LaunchAgents 목록을 1회만 읽어 캐시
+    let extra_entries: Vec<(String, PathBuf)> = ["Library/Group Containers", "Library/LaunchAgents"]
+        .iter()
+        .flat_map(|sub| {
+            std::fs::read_dir(home_path.join(sub))
+                .ok()
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| {
+                    let p = e.path();
+                    let name = p.file_name()?.to_str()?.to_string();
+                    Some((name, p))
+                })
+        })
+        .collect();
+
+    // CPU 코어 수에 맞춰 스레드 병렬 스캔
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get().min(8))
+        .unwrap_or(4)
+        .max(1);
+    let chunk_size = (app_paths.len() + workers - 1) / workers;
+
+    let mut result = Vec::new();
+    std::thread::scope(|s| {
+        let mut handles = Vec::new();
+        for chunk in app_paths.chunks(chunk_size.max(1)) {
+            let extra_ref = &extra_entries;
+            handles.push(s.spawn(move || {
+                let mut local = Vec::with_capacity(chunk.len());
+                for p in chunk {
+                    let app_name = p
+                        .file_stem()
+                        .and_then(|st| st.to_str())
+                        .unwrap_or("App")
+                        .to_string();
+                    let bundle_id = extract_bundle_id_fast(&p.join("Contents/Info.plist"));
+                    let app_bytes = fast_dir_or_file_bytes(p);
+                    let related =
+                        find_related_paths_cached(home_path, &app_name, bundle_id.as_deref(), extra_ref);
+                    let rel_sum: u64 = related.iter().map(|(_, sz)| *sz).sum();
+                    local.push(InstalledAppInfo {
+                        name: app_name,
+                        bundle_id,
+                        app_path: p.clone(),
+                        app_bytes,
+                        related_paths: related,
+                        total_bytes: app_bytes.saturating_add(rel_sum),
+                    });
+                }
+                local
+            }));
+        }
+        for h in handles {
+            if let Ok(mut part) = h.join() {
+                result.append(&mut part);
+            }
+        }
+    });
 
     result.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
     result
 }
 
-/// 앱 이름과 번들 ID를 기반으로 연관된 ~/Library 경로 수집
-pub fn find_related_paths(
+fn find_related_paths_cached(
     home_path: &Path,
     app_name: &str,
     bundle_id: Option<&str>,
+    extra_entries: &[(String, PathBuf)],
 ) -> Vec<(PathBuf, u64)> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     let mut keys: Vec<String> = Vec::new();
@@ -152,24 +253,16 @@ pub fn find_related_paths(
         if saved.exists() {
             candidates.push(saved);
         }
-        // Group Containers / LaunchAgents 내 정확히 bundle_id가 포함된 항목
-        for extra_sub in ["Library/Group Containers", "Library/LaunchAgents"] {
-            if let Ok(entries) = std::fs::read_dir(home_path.join(extra_sub)) {
-                for e in entries.flatten() {
-                    let ep = e.path();
-                    if let Some(fname) = ep.file_name().and_then(|n| n.to_str()) {
-                        if fname.contains(bid) && !candidates.contains(&ep) {
-                            candidates.push(ep);
-                        }
-                    }
-                }
+        for (fname, ep) in extra_entries {
+            if fname.contains(bid) && !candidates.contains(ep) {
+                candidates.push(ep.clone());
             }
         }
     }
 
     let mut out = Vec::new();
     for p in candidates {
-        let sz = dir_or_file_bytes(&p);
+        let sz = fast_dir_or_file_bytes(&p);
         out.push((p, sz));
     }
     out.sort_by(|a, b| b.1.cmp(&a.1));
@@ -200,7 +293,6 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
                 logs.push(format!("✔ 삭제 완료: {}", target.display()));
             }
             Err(_) => {
-                // /Applications 권한 필요 시 sudo로 재시도
                 let q = shell_quote(&target.to_string_lossy());
                 match sudo.run_privileged_sh(&format!("rm -rf {}", q)) {
                     Ok(out) if out.status.success() => {
