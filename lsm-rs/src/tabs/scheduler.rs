@@ -66,7 +66,7 @@ impl SchedulerTab {
                             self.items.push(SchedItem {
                                 key_kind: "user".to_string(),
                                 key_val: line.trim().to_string(),
-                                col1: format!("사용자({})", user),
+                                col1: format!("{}({})", tr("user", "사용자"), user),
                                 col2: sched,
                                 col3: cmd,
                                 col4: String::new(),
@@ -80,7 +80,7 @@ impl SchedulerTab {
                             self.items.push(SchedItem {
                                 key_kind: "system".to_string(),
                                 key_val: cmd.clone(),
-                                col1: format!("시스템({})", usr),
+                                col1: format!("{}({})", tr("sys", "시스템"), usr),
                                 col2: sched,
                                 col3: cmd,
                                 col4: String::new(),
@@ -136,7 +136,12 @@ impl SchedulerTab {
                                         key_val: p.to_string_lossy().to_string(),
                                         col1: label,
                                         col2: p.to_string_lossy().to_string(),
-                                        col3: if active { "실행/로드됨" } else { "비활성" }.to_string(),
+                                        col3: if active {
+                                            tr("Active/Loaded", "실행/로드됨")
+                                        } else {
+                                            tr("Inactive", "비활성")
+                                        }
+                                        .to_string(),
                                         col4: "launchd".to_string(),
                                     });
                                 }
@@ -144,7 +149,11 @@ impl SchedulerTab {
                         }
                     }
                 } else if let Some(txt) = run_shell(
-                    "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"비활성(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'",
+                    if is_ko() {
+                        "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"비활성(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
+                    } else {
+                        "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"Inactive(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
+                    },
                 ) {
                     for line in txt.lines() {
                         let cols: Vec<&str> = line.splitn(3, '|').collect();
@@ -177,7 +186,7 @@ impl SchedulerTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("스케줄 목록을 새로고침했습니다.".to_string())
+                PendingAction::Status(tr("Refreshed schedule list.", "스케줄 목록을 새로고침했습니다.").to_string())
             }
             TabNavKey::Char('v') => {
                 self.mode = match self.mode {
@@ -186,10 +195,16 @@ impl SchedulerTab {
                 };
                 self.cursor = 0;
                 self.loaded = false;
-                PendingAction::Status("스케줄 조회 모드를 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched scheduler view mode.", "스케줄 조회 모드를 전환했습니다.").to_string(),
+                )
             }
             TabNavKey::Char('a') if self.mode == SchedMode::Cron => PendingAction::NeedInput {
-                title: "크론 주기 입력 (예: '0 3 * * *' 또는 '@reboot')".to_string(),
+                title: tr(
+                    "Enter cron schedule (e.g. '0 3 * * *' or '@reboot')",
+                    "크론 주기 입력 (예: '0 3 * * *' 또는 '@reboot')",
+                )
+                .to_string(),
                 initial: "0 3 * * *".to_string(),
                 kind: DialogKind::SchedCronSchedule,
             },
@@ -198,15 +213,29 @@ impl SchedulerTab {
                     if self.mode == SchedMode::Cron {
                         if t.key_kind == "user" {
                             PendingAction::NeedConfirm {
-                                message: format!("사용자 크론 작업('{}')을 삭제하시겠습니까?", t.key_val),
+                                message: if is_ko() {
+                                    format!("사용자 크론 작업('{}')을 삭제하시겠습니까?", t.key_val)
+                                } else {
+                                    format!("Delete user cron job '{}'?", t.key_val)
+                                },
                                 kind: DialogKind::SchedCronDelete(t.key_val),
                             }
                         } else {
-                            PendingAction::Status("시스템 크론(/etc/crontab, /etc/cron.d)은 관리자 편집기에서 수정하세요.".to_string())
+                            PendingAction::Status(
+                                tr(
+                                    "Edit system cron (/etc/crontab, /etc/cron.d) with an admin editor.",
+                                    "시스템 크론(/etc/crontab, /etc/cron.d)은 관리자 편집기에서 수정하세요.",
+                                )
+                                .to_string(),
+                            )
                         }
                     } else if !is_macos() {
                         PendingAction::NeedConfirm {
-                            message: format!("'{}' 타이머를 중지(stop)하시겠습니까?", t.key_kind),
+                            message: if is_ko() {
+                                format!("'{}' 타이머를 중지(stop)하시겠습니까?", t.key_kind)
+                            } else {
+                                format!("Stop timer '{}'?", t.key_kind)
+                            },
                             kind: DialogKind::SchedTimerStop(t.key_kind),
                         }
                     } else {
@@ -218,7 +247,11 @@ impl SchedulerTab {
             }
             TabNavKey::Char('s') if self.mode == SchedMode::Timers && !is_macos() => {
                 target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                    message: format!("'{}' 타이머를 시작(start)하시겠습니까?", t.key_kind),
+                    message: if is_ko() {
+                        format!("'{}' 타이머를 시작(start)하시겠습니까?", t.key_kind)
+                    } else {
+                        format!("Start timer '{}'?", t.key_kind)
+                    },
                     kind: DialogKind::SchedTimerStart(t.key_kind),
                 })
             }
@@ -227,9 +260,17 @@ impl SchedulerTab {
                     let is_en = run_cmd("systemctl", &["is-enabled", &t.key_kind])
                         .map(|s| s.trim() == "enabled")
                         .unwrap_or(false);
-                    let verb = if is_en { "비활성화" } else { "활성화" };
+                    let verb = if is_en {
+                        tr("Disable", "비활성화")
+                    } else {
+                        tr("Enable", "활성화")
+                    };
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' 타이머를 {}하시겠습니까?", t.key_kind, verb),
+                        message: if is_ko() {
+                            format!("'{}' 타이머를 {}하시겠습니까?", t.key_kind, verb)
+                        } else {
+                            format!("{} timer '{}'?", verb, t.key_kind)
+                        },
                         kind: DialogKind::SchedTimerToggleEnable(t.key_kind, is_en),
                     }
                 } else {
@@ -240,12 +281,20 @@ impl SchedulerTab {
                 if let Some(t) = target {
                     if self.mode == SchedMode::Cron {
                         PendingAction::NeedConfirm {
-                            message: format!("선택한 명령어('{}')를 지금 즉시 테스트 실행하시겠습니까?", t.col3),
+                            message: if is_ko() {
+                                format!("선택한 명령어('{}')를 지금 즉시 테스트 실행하시겠습니까?", t.col3)
+                            } else {
+                                format!("Test-run command '{}' right now?", t.col3)
+                            },
                             kind: DialogKind::SchedCronTest(t.col3),
                         }
                     } else if !is_macos() && t.key_val != "-" && !t.key_val.is_empty() {
                         PendingAction::NeedConfirm {
-                            message: format!("타이머 대상 서비스('{}')를 지금 즉시 실행하시겠습니까?", t.key_val),
+                            message: if is_ko() {
+                                format!("타이머 대상 서비스('{}')를 지금 즉시 실행하시겠습니까?", t.key_val)
+                            } else {
+                                format!("Trigger target service '{}' right now?", t.key_val)
+                            },
                             kind: DialogKind::SchedTimerTrigger(t.key_val),
                         }
                     } else {
@@ -259,18 +308,28 @@ impl SchedulerTab {
                 script: "crontab -e".to_string(),
                 privileged: false,
                 reload_active_tab: true,
-                status_after: Some("crontab 편집을 마쳤습니다.".to_string()),
+                status_after: Some(
+                    tr("Finished editing crontab.", "crontab 편집을 마쳤습니다.").to_string(),
+                ),
             },
             TabNavKey::Enter | TabNavKey::Char('i') => {
                 if let Some(t) = target {
                     let content = if self.mode == SchedMode::Cron {
-                        format!(
-                            "소유자/구분 : {}\n실행 주기   : {}\n실행 명령어 : {}\n",
-                            t.col1, t.col2, t.col3
-                        )
+                        if is_ko() {
+                            format!(
+                                "소유자/구분 : {}\n실행 주기   : {}\n실행 명령어 : {}\n",
+                                t.col1, t.col2, t.col3
+                            )
+                        } else {
+                            format!(
+                                "Owner/Type : {}\nSchedule   : {}\nCommand    : {}\n",
+                                t.col1, t.col2, t.col3
+                            )
+                        }
                     } else if is_macos() && Path::new(&t.key_val).exists() {
-                        std::fs::read_to_string(&t.key_val)
-                            .unwrap_or_else(|_| format!("파일을 읽을 수 없습니다: {}", t.key_val))
+                        std::fs::read_to_string(&t.key_val).unwrap_or_else(|_| {
+                            format!("{}: {}", tr("Unable to read file", "파일을 읽을 수 없습니다"), t.key_val)
+                        })
                     } else {
                         let qk = shell_quote(&t.key_kind);
                         let qv = shell_quote(&t.key_val);
@@ -281,7 +340,7 @@ impl SchedulerTab {
                         .unwrap_or_default()
                     };
                     PendingAction::ShowDetail {
-                        title: format!("스케줄 상세: {}", t.col1),
+                        title: format!("{}: {}", tr("Schedule Details", "스케줄 상세"), t.col1),
                         content,
                     }
                 } else {
@@ -403,7 +462,11 @@ impl SchedulerTab {
 
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.load(true);
-        let mut out = vec![format!("━━ [9] 스케줄러 현황 (총 {}개) ━━", self.items.len())];
+        let mut out = vec![if is_ko() {
+            format!("━━ [9] 스케줄러 현황 (총 {}개) ━━", self.items.len())
+        } else {
+            format!("━━ [9] Scheduler (Total {}) ━━", self.items.len())
+        }];
         for item in &self.items {
             out.push(format!("  • {:<18} {:<18} {}", item.col1, item.col2, item.col3));
         }

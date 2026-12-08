@@ -111,7 +111,7 @@ impl NetworkTab {
                         proc_info: cols
                             .get(6)
                             .copied()
-                            .unwrap_or("권한필요(A키:sudo인증)")
+                            .unwrap_or(tr("sudo req ([A])", "권한필요(A키:sudo인증)"))
                             .to_string(),
                     };
                     let joined = format!("{} {} {} {}", entry.proto, entry.laddr, entry.raddr, entry.proc_info);
@@ -162,11 +162,17 @@ impl NetworkTab {
             )
             .unwrap_or_default();
             if contains_ci(&st, "enabled") {
-                "● macOS 응용 프로그램 방화벽 활성화됨".to_string()
+                tr("● macOS Application Firewall Enabled", "● macOS 응용 프로그램 방화벽 활성화됨")
+                    .to_string()
             } else if !st.trim().is_empty() {
-                format!("○ macOS 응용 프로그램 방화벽 비활성 ({})", st.trim())
+                if is_ko() {
+                    format!("○ macOS 응용 프로그램 방화벽 비활성 ({})", st.trim())
+                } else {
+                    format!("○ macOS Application Firewall Disabled ({})", st.trim())
+                }
             } else {
-                "확인에 sudo 권한 필요 ([A] 또는 [w] 키)".to_string()
+                tr("sudo required to check ([A] or [w])", "확인에 sudo 권한 필요 ([A] 또는 [w] 키)")
+                    .to_string()
             }
         } else if sudo.has_access() && command_exists("ufw") {
             let ufw_st = sudo
@@ -176,22 +182,26 @@ impl NetworkTab {
                 .unwrap_or_default();
             let first = ufw_st.lines().next().unwrap_or("").trim();
             if first.contains("active") && !first.contains("inactive") {
-                format!("● UFW 활성화됨 ({})", first)
+                format!("● {} ({})", tr("UFW Enabled", "UFW 활성화됨"), first)
             } else {
-                format!("○ UFW 비활성화됨 ({})", first)
+                format!("○ {} ({})", tr("UFW Disabled", "UFW 비활성화됨"), first)
             }
         } else if run_shell("systemctl is-active --quiet ufw 2>/dev/null && echo ok")
             .map(|s| s.trim() == "ok")
             .unwrap_or(false)
         {
-            "● UFW 서비스 실행 중 ([A]키로 sudo 인증 시 상세 표시)".to_string()
+            tr(
+                "● UFW running (authenticate sudo with [A] for details)",
+                "● UFW 서비스 실행 중 ([A]키로 sudo 인증 시 상세 표시)",
+            )
+            .to_string()
         } else if run_shell("systemctl is-active --quiet firewalld 2>/dev/null && echo ok")
             .map(|s| s.trim() == "ok")
             .unwrap_or(false)
         {
-            "● firewalld 실행 중".to_string()
+            tr("● firewalld running", "● firewalld 실행 중").to_string()
         } else {
-            "○ UFW/firewalld 비활성".to_string()
+            tr("○ UFW/firewalld inactive", "○ UFW/firewalld 비활성").to_string()
         };
 
         self.loaded = true;
@@ -206,18 +216,35 @@ impl NetworkTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("네트워크 및 방화벽 상태를 새로고침했습니다.".to_string())
+                PendingAction::Status(
+                    tr(
+                        "Refreshed network and firewall status.",
+                        "네트워크 및 방화벽 상태를 새로고침했습니다.",
+                    )
+                    .to_string(),
+                )
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
-                title: "검색할 포트 번호 또는 프로세스명 입력 (빈 값이면 전체)".to_string(),
+                title: tr(
+                    "Enter port number or process name (empty for all)",
+                    "검색할 포트 번호 또는 프로세스명 입력 (빈 값이면 전체)",
+                )
+                .to_string(),
                 initial: self.filter.clone(),
                 kind: DialogKind::NetFilter,
             },
             TabNavKey::Char('w') => {
                 let script = if is_macos() {
-                    "echo '=== [macOS Application Firewall] ==='; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate --listapps; echo ''; echo '=== [macOS PF 상태 및 규칙] ==='; pfctl -s info 2>/dev/null; pfctl -sr 2>/dev/null".to_string()
+                    format!(
+                        "echo '=== [macOS Application Firewall] ==='; /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate --listapps; echo ''; echo '=== {} ==='; pfctl -s info 2>/dev/null; pfctl -sr 2>/dev/null",
+                        tr("[macOS PF Status & Rules]", "[macOS PF 상태 및 규칙]")
+                    )
                 } else {
-                    "echo '=== [UFW 방화벽 상태 및 규칙] ==='; ufw status numbered; echo ''; echo '=== [iptables Filter 요약] ==='; iptables -L -n -v --line-numbers | head -n 35".to_string()
+                    format!(
+                        "echo '=== {} ==='; ufw status numbered; echo ''; echo '=== {} ==='; iptables -L -n -v --line-numbers | head -n 35",
+                        tr("[UFW Firewall Status & Rules]", "[UFW 방화벽 상태 및 규칙]"),
+                        tr("[iptables Filter Summary]", "[iptables Filter 요약]")
+                    )
                 };
                 PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                     script,
@@ -227,21 +254,35 @@ impl NetworkTab {
                 }))
             }
             TabNavKey::Char('a') if !is_macos() => PendingAction::NeedInput {
-                title: "UFW 허용할 포트/프로토콜 입력 (예: 80/tcp, 443/tcp, 22)".to_string(),
+                title: tr(
+                    "Enter port/protocol to ALLOW in UFW (e.g. 80/tcp, 443/tcp, 22)",
+                    "UFW 허용할 포트/프로토콜 입력 (예: 80/tcp, 443/tcp, 22)",
+                )
+                .to_string(),
                 initial: String::new(),
                 kind: DialogKind::NetFwAllow,
             },
             TabNavKey::Char('d') if !is_macos() => PendingAction::NeedInput {
-                title: "UFW 차단할 포트/프로토콜 입력 (예: 8080/tcp)".to_string(),
+                title: tr(
+                    "Enter port/protocol to DENY in UFW (e.g. 8080/tcp)",
+                    "UFW 차단할 포트/프로토콜 입력 (예: 8080/tcp)",
+                )
+                .to_string(),
                 initial: String::new(),
                 kind: DialogKind::NetFwDeny,
             },
             TabNavKey::Char('t') => {
-                let is_active = self.fw_badge.contains("활성화됨") || self.fw_badge.contains("실행 중");
+                let is_active = self.fw_badge.starts_with('●');
                 let msg = if is_active {
-                    "현재 방화벽이 활성 상태입니다. 비활성화하시겠습니까?"
+                    tr(
+                        "Firewall is currently active. Disable it?",
+                        "현재 방화벽이 활성 상태입니다. 비활성화하시겠습니까?",
+                    )
                 } else {
-                    "현재 방화벽이 비활성 상태입니다. 활성화하시겠습니까?"
+                    tr(
+                        "Firewall is currently inactive. Enable it?",
+                        "현재 방화벽이 비활성 상태입니다. 활성화하시겠습니까?",
+                    )
                 };
                 PendingAction::NeedSudoThen(Box::new(PendingAction::NeedConfirm {
                     message: msg.to_string(),
@@ -251,14 +292,22 @@ impl NetworkTab {
             TabNavKey::Char('c') | TabNavKey::Enter => {
                 if is_macos() {
                     PendingAction::RunExternal {
-                        script: "echo '=== [macOS 리스닝 포트 (lsof)] ==='; lsof -iTCP -sTCP:LISTEN -nP 2>/dev/null; echo ''; echo '=== [ESTABLISHED 연결] ==='; netstat -an -p tcp | grep ESTABLISHED | head -n 30".to_string(),
+                        script: format!(
+                            "echo '=== {} ==='; lsof -iTCP -sTCP:LISTEN -nP 2>/dev/null; echo ''; echo '=== {} ==='; netstat -an -p tcp | grep ESTABLISHED | head -n 30",
+                            tr("[macOS Listening Ports (lsof)]", "[macOS 리스닝 포트 (lsof)]"),
+                            tr("[ESTABLISHED Connections]", "[ESTABLISHED 연결]")
+                        ),
                         privileged: false,
                         reload_active_tab: false,
                         status_after: None,
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
-                        script: "echo '=== [리스닝 포트 (ss -tulnp)] ==='; ss -tulnp; echo ''; echo '=== [ESTABLISHED 연결] ==='; ss -tanp state established | head -n 30".to_string(),
+                        script: format!(
+                            "echo '=== {} ==='; ss -tulnp; echo ''; echo '=== {} ==='; ss -tanp state established | head -n 30",
+                            tr("[Listening Ports (ss -tulnp)]", "[리스닝 포트 (ss -tulnp)]"),
+                            tr("[ESTABLISHED Connections]", "[ESTABLISHED 연결]")
+                        ),
                         privileged: true,
                         reload_active_tab: false,
                         status_after: None,
@@ -369,12 +418,17 @@ impl NetworkTab {
     pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
         self.load(sudo, true);
         let mut out = vec![
-            format!("━━ [4] 네트워크 및 방화벽 (총 {}개 리스닝 소켓) ━━", self.items.len()),
+            if is_ko() {
+                format!("━━ [4] 네트워크 및 방화벽 (총 {}개 리스닝 소켓) ━━", self.items.len())
+            } else {
+                format!("━━ [4] Network & Firewall ({} listening sockets) ━━", self.items.len())
+            },
             format!(
-                "TCP 요약 : LISTEN={} ESTAB={} TIME-WAIT={} CLOSE-WAIT={}",
+                "{} : LISTEN={} ESTAB={} TIME-WAIT={} CLOSE-WAIT={}",
+                tr("TCP Summary", "TCP 요약"),
                 self.listen_cnt, self.est_cnt, self.tw_cnt, self.cw_cnt
             ),
-            format!("방화벽   : {}", self.fw_badge),
+            format!("{} : {}", tr("Firewall", "방화벽  "), self.fw_badge),
         ];
         for p in self.items.iter().take(40) {
             out.push(format!(

@@ -162,8 +162,11 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             items.push(
                 CleanupItem::new(
                     "brew_cache",
-                    "Homebrew 캐시 정리 (brew cleanup)",
-                    "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
+                    tr("Homebrew Cache (brew cleanup)", "Homebrew 캐시 정리 (brew cleanup)"),
+                    tr(
+                        "Remove outdated downloaded Formula/Cask archives",
+                        "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
+                    ),
                     RiskLevel::Safe,
                     sz,
                     None,
@@ -194,8 +197,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "dev_caches",
-                "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
-                "재다운로드 가능한 빌드·패키지 캐시 정리",
+                tr(
+                    "Developer Caches (npm/uv/pip/gradle/cargo)",
+                    "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
+                ),
+                tr(
+                    "Clean re-downloadable build & package caches",
+                    "재다운로드 가능한 빌드·패키지 캐시 정리",
+                ),
                 RiskLevel::Safe,
                 dev_sz,
                 None,
@@ -216,8 +225,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "user_logs",
-                "사용자 로그 & 크래시 리포트 (7일 이상)",
-                "~/Library/Logs 내 7일 지난 오래된 로그 파일 삭제",
+                tr(
+                    "User Logs & Crash Reports (7d+)",
+                    "사용자 로그 & 크래시 리포트 (7일 이상)",
+                ),
+                tr(
+                    "Delete log files older than 7 days in ~/Library/Logs",
+                    "~/Library/Logs 내 7일 지난 오래된 로그 파일 삭제",
+                ),
                 RiskLevel::Safe,
                 log_sz,
                 None,
@@ -236,8 +251,11 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "trash",
-                "휴지통 비우기 (~/.Trash)",
-                "휴지통에 남아 있는 삭제 대기 파일 영구 제거",
+                tr("Empty Trash (~/.Trash)", "휴지통 비우기 (~/.Trash)"),
+                tr(
+                    "Permanently delete items remaining in Trash",
+                    "휴지통에 남아 있는 삭제 대기 파일 영구 제거",
+                ),
                 RiskLevel::Safe,
                 trash_sz,
                 None,
@@ -255,8 +273,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "tmp_old",
-                "/tmp 오래된 임시 파일 (7일 이상)",
-                "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+                tr(
+                    "/tmp Old Temporary Files (7d+)",
+                    "/tmp 오래된 임시 파일 (7일 이상)",
+                ),
+                tr(
+                    "Delete unused temporary files owned by you (7d+)",
+                    "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+                ),
                 RiskLevel::Safe,
                 tmp_sz,
                 None,
@@ -274,8 +298,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "downloads_installers",
-                "Downloads 오래된 설치 파일 (30일+ .dmg/.pkg/.zip)",
-                "~/Downloads 내 30일 이상 지난 설치 이미지/압축 파일 ([d]키로 목록 확인)",
+                tr(
+                    "Downloads Old Installers (30d+ .dmg/.pkg/.zip)",
+                    "Downloads 오래된 설치 파일 (30일+ .dmg/.pkg/.zip)",
+                ),
+                tr(
+                    "Installers/archives older than 30 days in ~/Downloads ([d] to preview)",
+                    "~/Downloads 내 30일 이상 지난 설치 이미지/압축 파일 ([d]키로 목록 확인)",
+                ),
                 RiskLevel::Confirm,
                 dl_sz,
                 None,
@@ -296,8 +326,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
                 items.push(
                     CleanupItem::new(
                         "xcode_derived",
-                        "Xcode DerivedData & 미사용 시뮬레이터",
-                        "빌드 중간 산출물(DerivedData) 및 사용 불가 시뮬레이터 제거",
+                        tr(
+                            "Xcode DerivedData & Unavailable Simulators",
+                            "Xcode DerivedData & 미사용 시뮬레이터",
+                        ),
+                        tr(
+                            "Remove DerivedData build artifacts & unavailable simulators",
+                            "빌드 중간 산출물(DerivedData) 및 사용 불가 시뮬레이터 제거",
+                        ),
                         RiskLevel::Confirm,
                         xcode_sz,
                         None,
@@ -315,8 +351,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         items.push(
             CleanupItem::new(
                 "user_app_caches_old",
-                "앱 캐시 오래된 파일 정리 (~/Library/Caches 14일+)",
-                "14일 이상 미접근 앱 캐시 파일 선별 삭제 ([d]키로 앱별 용량 확인)",
+                tr(
+                    "Old App Caches (~/Library/Caches 14d+)",
+                    "앱 캐시 오래된 파일 정리 (~/Library/Caches 14일+)",
+                ),
+                tr(
+                    "Delete app cache files untouched for 14+ days ([d] for breakdown)",
+                    "14일 이상 미접근 앱 캐시 파일 선별 삭제 ([d]키로 앱별 용량 확인)",
+                ),
                 RiskLevel::Confirm,
                 old_cache_sz,
                 None,
@@ -345,11 +387,17 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         if command_exists("docker") && run_cmd_ok("docker", &["info"]).is_some() {
             items.push(CleanupItem::new(
                 "docker_prune",
-                "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
-                "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                tr(
+                    "Docker Unused Images & Build Cache (system prune -af)",
+                    "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
+                ),
+                tr(
+                    "Clean stopped containers, unused networks/images/build cache",
+                    "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                ),
                 RiskLevel::Confirm,
                 0,
-                Some("Docker 활성".to_string()),
+                Some(tr("Docker active", "Docker 활성").to_string()),
                 false,
                 "docker system prune -af 2>/dev/null || true",
             ));
@@ -367,11 +415,21 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
                 items.push(
                     CleanupItem::new(
                         "apfs_snapshots",
-                        "APFS Time Machine 로컬 스냅샷 정리 (tmutil)",
-                        "시스템 데이터 용량을 점유하는 로컬 스냅샷 축소(최대 10GB)",
+                        tr(
+                            "APFS Time Machine Local Snapshots (tmutil)",
+                            "APFS Time Machine 로컬 스냅샷 정리 (tmutil)",
+                        ),
+                        tr(
+                            "Thin local snapshots occupying System Data (up to 10GB)",
+                            "시스템 데이터 용량을 점유하는 로컬 스냅샷 축소(최대 10GB)",
+                        ),
                         RiskLevel::Caution,
                         0,
-                        Some(format!("스냅샷 {}개", cnt)),
+                        Some(if is_ko() {
+                            format!("스냅샷 {}개", cnt)
+                        } else {
+                            format!("{} snapshots", cnt)
+                        }),
                         true,
                         "tmutil thinlocalsnapshots / 10000000000 4",
                     )
@@ -385,7 +443,10 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             let apt_sz = dir_size_bytes(Path::new("/var/cache/apt/archives"));
             items.push(CleanupItem::new(
                 "apt_cache",
-                "APT 패키지 캐시 및 불필요 의존성 정리",
+                tr(
+                    "APT Package Cache & Autoremove",
+                    "APT 패키지 캐시 및 불필요 의존성 정리",
+                ),
                 "apt-get clean && apt-get autoremove -y",
                 RiskLevel::Safe,
                 apt_sz,
@@ -398,11 +459,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         if command_exists("journalctl") {
             items.push(CleanupItem::new(
                 "journal_vacuum",
-                "systemd 저널 로그 정리 (7일 이전)",
+                tr(
+                    "systemd Journal Vacuum (older than 7d)",
+                    "systemd 저널 로그 정리 (7일 이전)",
+                ),
                 "journalctl --vacuum-time=7d",
                 RiskLevel::Safe,
                 0,
-                Some("7일+".to_string()),
+                Some(tr("7d+", "7일+").to_string()),
                 true,
                 "journalctl --vacuum-time=7d",
             ));
@@ -418,8 +482,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         let dev_sz: u64 = dev_dirs.iter().map(|p| dir_size_bytes(p)).sum();
         items.push(CleanupItem::new(
             "dev_caches",
-            "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
-            "재다운로드 가능한 빌드·패키지 캐시 정리",
+            tr(
+                "Developer Caches (npm/uv/pip/gradle/cargo)",
+                "개발자 캐시 정리 (npm/uv/pip/gradle/cargo)",
+            ),
+            tr(
+                "Clean re-downloadable build & package caches",
+                "재다운로드 가능한 빌드·패키지 캐시 정리",
+            ),
             RiskLevel::Safe,
             dev_sz,
             None,
@@ -435,8 +505,14 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         );
         items.push(CleanupItem::new(
             "tmp_old",
-            "/tmp 오래된 임시 파일 (7일 이상)",
-            "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+            tr(
+                "/tmp Old Temporary Files (7d+)",
+                "/tmp 오래된 임시 파일 (7일 이상)",
+            ),
+            tr(
+                "Delete unused temporary files owned by you (7d+)",
+                "현재 사용자 소유의 7일 이상 미사용 임시 파일 삭제",
+            ),
             RiskLevel::Safe,
             tmp_sz,
             None,
@@ -447,11 +523,17 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
         if command_exists("docker") && run_cmd_ok("docker", &["info"]).is_some() {
             items.push(CleanupItem::new(
                 "docker_prune",
-                "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
-                "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                tr(
+                    "Docker Unused Images & Build Cache (system prune -af)",
+                    "Docker 미사용 이미지/빌드 캐시 (system prune -af)",
+                ),
+                tr(
+                    "Clean stopped containers, unused networks/images/build cache",
+                    "중지된 컨테이너, 미사용 네트워크/이미지/빌드 캐시 정리",
+                ),
                 RiskLevel::Confirm,
                 0,
-                Some("Docker 활성".to_string()),
+                Some(tr("Docker active", "Docker 활성").to_string()),
                 false,
                 "docker system prune -af 2>/dev/null || true",
             ));
@@ -588,12 +670,24 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
     Some(
         CleanupItem::new(
             "app_leftovers",
-            format!("삭제된 앱 잔여 폴더 ({}개, 30일+)", targets.len()),
-            format!(
-                "미설치 번들 잔여물: {}{}",
-                sample_names.join(", "),
-                if targets.len() > 3 { " 등" } else { "" }
-            ),
+            if is_ko() {
+                format!("삭제된 앱 잔여 폴더 ({}개, 30일+)", targets.len())
+            } else {
+                format!("Uninstalled App Leftovers ({}, 30d+)", targets.len())
+            },
+            if is_ko() {
+                format!(
+                    "미설치 번들 잔여물: {}{}",
+                    sample_names.join(", "),
+                    if targets.len() > 3 { " 등" } else { "" }
+                )
+            } else {
+                format!(
+                    "Uninstalled bundles: {}{}",
+                    sample_names.join(", "),
+                    if targets.len() > 3 { ", ..." } else { "" }
+                )
+            },
             RiskLevel::Confirm,
             total_bytes,
             None,
@@ -647,11 +741,19 @@ fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
     Some(
         CleanupItem::new(
             "old_build_artifacts",
-            format!("오래된 빌드 산출물 ({}개, 30일+)", found.len()),
+            if is_ko() {
+                format!("오래된 빌드 산출물 ({}개, 30일+)", found.len())
+            } else {
+                format!("Old Build Artifacts ({}, 30d+)", found.len())
+            },
             format!(
                 "target/node_modules/.venv: {}{}",
                 sample_names.join(", "),
-                if found.len() > 3 { " 등" } else { "" }
+                if found.len() > 3 {
+                    tr(" 등", ", ...")
+                } else {
+                    ""
+                }
             ),
             RiskLevel::Confirm,
             total_bytes,
@@ -736,8 +838,15 @@ fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
     Some(
         CleanupItem::new(
             "browser_caches",
-            "브라우저 캐시 & Service Worker 정리",
-            "Chrome/Safari/Arc/Edge/Brave/Firefox 캐시 (재시작 시 재생성됨)".to_string(),
+            tr(
+                "Browser Caches & Service Workers",
+                "브라우저 캐시 & Service Worker 정리",
+            ),
+            tr(
+                "Chrome/Safari/Arc/Edge/Brave/Firefox caches (rebuilt on launch)",
+                "Chrome/Safari/Arc/Edge/Brave/Firefox 캐시 (재시작 시 재생성됨)",
+            )
+            .to_string(),
             RiskLevel::Confirm,
             total_bytes,
             None,
@@ -806,7 +915,13 @@ fn scan_old_caches_by_app(home_path: &Path) -> (u64, Vec<String>) {
     let preview = sorted
         .into_iter()
         .take(60)
-        .map(|(app, sz, cnt)| format!("{:>10}  ({:>5}개 파일)  ~/Library/Caches/{}", format_bytes(sz), cnt, app))
+        .map(|(app, sz, cnt)| {
+            if is_ko() {
+                format!("{:>10}  ({:>5}개 파일)  ~/Library/Caches/{}", format_bytes(sz), cnt, app)
+            } else {
+                format!("{:>10}  ({:>5} files)  ~/Library/Caches/{}", format_bytes(sz), cnt, app)
+            }
+        })
         .collect();
     (total, preview)
 }
@@ -825,7 +940,12 @@ pub fn execute_cleanup(items: &[CleanupItem], sudo: &mut SudoManager) -> Cleanup
             match sudo.run_privileged_sh(&item.command) {
                 Ok(out) => out.status.success(),
                 Err(e) => {
-                    logs.push(format!("✖ {} — 권한 오류: {}", item.title, e));
+                    logs.push(format!(
+                        "✖ {} — {}: {}",
+                        item.title,
+                        tr("Permission error", "권한 오류"),
+                        e
+                    ));
                     failed += 1;
                     continue;
                 }
@@ -843,7 +963,11 @@ pub fn execute_cleanup(items: &[CleanupItem], sudo: &mut SudoManager) -> Cleanup
             logs.push(format!("✔ {} ({})", item.title, sz_txt));
         } else {
             failed += 1;
-            logs.push(format!("✖ {} — 실행 실패", item.title));
+            logs.push(format!(
+                "✖ {} — {}",
+                item.title,
+                tr("Execution failed", "실행 실패")
+            ));
         }
     }
 
@@ -862,22 +986,41 @@ pub fn execute_cleanup(items: &[CleanupItem], sudo: &mut SudoManager) -> Cleanup
 pub fn format_report_text(report: &CleanupReport) -> String {
     let freed = report.after_free_bytes.saturating_sub(report.before_free_bytes);
     let mut s = String::new();
-    s.push_str("━━ 디스크 용량 확보 정리 결과 ━━\n\n");
-    s.push_str(&format!(
-        "• 실행 항목 : 성공 {}건 / 실패 {}건\n",
-        report.executed, report.failed
-    ));
-    s.push_str(&format!(
-        "• 예상 확보 : {}\n",
-        format_bytes(report.estimated_bytes)
-    ));
-    s.push_str(&format!(
-        "• 여유 공간 : {} → {} (실제 확보: +{})\n\n",
-        format_bytes(report.before_free_bytes),
-        format_bytes(report.after_free_bytes),
-        format_bytes(freed)
-    ));
-    s.push_str("[세부 내역]\n");
+    if is_ko() {
+        s.push_str("━━ 디스크 용량 확보 정리 결과 ━━\n\n");
+        s.push_str(&format!(
+            "• 실행 항목 : 성공 {}건 / 실패 {}건\n",
+            report.executed, report.failed
+        ));
+        s.push_str(&format!(
+            "• 예상 확보 : {}\n",
+            format_bytes(report.estimated_bytes)
+        ));
+        s.push_str(&format!(
+            "• 여유 공간 : {} → {} (실제 확보: +{})\n\n",
+            format_bytes(report.before_free_bytes),
+            format_bytes(report.after_free_bytes),
+            format_bytes(freed)
+        ));
+        s.push_str("[세부 내역]\n");
+    } else {
+        s.push_str("━━ Disk Cleanup Result ━━\n\n");
+        s.push_str(&format!(
+            "• Items      : {} succeeded / {} failed\n",
+            report.executed, report.failed
+        ));
+        s.push_str(&format!(
+            "• Est. Saved : {}\n",
+            format_bytes(report.estimated_bytes)
+        ));
+        s.push_str(&format!(
+            "• Free Space : {} → {} (Freed: +{})\n\n",
+            format_bytes(report.before_free_bytes),
+            format_bytes(report.after_free_bytes),
+            format_bytes(freed)
+        ));
+        s.push_str("[Details]\n");
+    }
     for line in &report.logs {
         s.push_str(&format!("  {}\n", line));
     }
@@ -925,7 +1068,11 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
                 println!("       {}", pv);
             }
             if item.preview_lines.len() > 15 {
-                println!("       ... 외 {}개 항목", item.preview_lines.len() - 15);
+                if is_ko() {
+                    println!("       ... 외 {}개 항목", item.preview_lines.len() - 15);
+                } else {
+                    println!("       ... and {} more items", item.preview_lines.len() - 15);
+                }
             }
         }
     }
@@ -963,15 +1110,29 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
 
     let selected_cnt = items.iter().filter(|i| i.selected).count();
     if selected_cnt == 0 {
-        println!("\n기본 선택된 [안전] 정리 항목에 확보 가능한 용량이 없습니다.");
+        println!(
+            "\n{}",
+            tr(
+                "No reclaimable space found in default [Safe] cleanup items.",
+                "기본 선택된 [안전] 정리 항목에 확보 가능한 용량이 없습니다."
+            )
+        );
         return;
     }
 
-    print!(
-        "\n기본 선택된 [안전] 항목 {}건(약 {})을 지금 정리하시겠습니까? [y/N]: ",
-        selected_cnt,
-        format_bytes(safe_total)
-    );
+    if is_ko() {
+        print!(
+            "\n기본 선택된 [안전] 항목 {}건(약 {})을 지금 정리하시겠습니까? [y/N]: ",
+            selected_cnt,
+            format_bytes(safe_total)
+        );
+    } else {
+        print!(
+            "\nClean {} default [Safe] items (~{}) now? [y/N]: ",
+            selected_cnt,
+            format_bytes(safe_total)
+        );
+    }
     let _ = io::stdout().flush();
     let mut answer = String::new();
     if io::stdin().read_line(&mut answer).is_err() {
@@ -979,14 +1140,20 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
     }
     let ans = answer.trim().to_lowercase();
     if ans != "y" && ans != "yes" {
-        println!("취소되었습니다.");
+        println!("{}", tr("Cancelled.", "취소되었습니다."));
         return;
     }
 
     let mut sudo = SudoManager::new();
     let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
     if need_sudo && !sudo.has_access() {
-        println!("관리자(sudo) 권한이 필요한 항목은 건너뛰거나 터미널 sudo 인증이 필요합니다.");
+        println!(
+            "{}",
+            tr(
+                "Items requiring sudo privileges will be skipped without terminal sudo auth.",
+                "관리자(sudo) 권한이 필요한 항목은 건너뛰거나 터미널 sudo 인증이 필요합니다."
+            )
+        );
     }
     // CLI 비대화형 안전장치: sudo 미인증 상태면 needs_sudo 항목 제외
     if need_sudo && !sudo.has_access() {
@@ -1036,9 +1203,16 @@ com.apple.TimeMachine.2026-12-02-120000.local
             after_free_bytes: 11 * 1024 * 1024 * 1024,
             logs: vec!["✔ 테스트 (100.0 MB)".to_string()],
         };
-        let txt = format_report_text(&report);
-        assert!(txt.contains("성공 2건 / 실패 0건"));
-        assert!(txt.contains("실제 확보: +1.0 GB"));
+        let prev = crate::i18n::current_lang();
+        crate::i18n::set_current_lang(crate::i18n::Lang::Ko);
+        let txt_ko = format_report_text(&report);
+        assert!(txt_ko.contains("성공 2건 / 실패 0건"));
+        assert!(txt_ko.contains("실제 확보: +1.0 GB"));
+        crate::i18n::set_current_lang(crate::i18n::Lang::En);
+        let txt_en = format_report_text(&report);
+        assert!(txt_en.contains("2 succeeded / 0 failed"));
+        assert!(txt_en.contains("Freed: +1.0 GB"));
+        crate::i18n::set_current_lang(prev);
     }
 
     #[test]

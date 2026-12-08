@@ -28,16 +28,29 @@ impl DuplicateGroup {
 
     pub fn preview_lines(&self) -> Vec<String> {
         let mut out = vec![
-            format!(
-                "파일 크기: {}  │  중복 개수: {}개  │  절약 가능: {}",
-                format_bytes(self.file_size),
-                self.paths.len(),
-                format_bytes(self.wasted_bytes())
-            ),
+            if is_ko() {
+                format!(
+                    "파일 크기: {}  │  중복 개수: {}개  │  절약 가능: {}",
+                    format_bytes(self.file_size),
+                    self.paths.len(),
+                    format_bytes(self.wasted_bytes())
+                )
+            } else {
+                format!(
+                    "File Size: {}  │  Copies: {}  │  Reclaimable: {}",
+                    format_bytes(self.file_size),
+                    self.paths.len(),
+                    format_bytes(self.wasted_bytes())
+                )
+            },
             String::new(),
         ];
         for (idx, p) in self.paths.iter().enumerate() {
-            let tag = if idx == 0 { "[보존/원본]" } else { "[삭제 대상]" };
+            let tag = if idx == 0 {
+                tr("[Keep/Original]", "[보존/원본]")
+            } else {
+                tr("[Delete Copy]", "[삭제 대상]")
+            };
             out.push(format!("  {} {}", tag, p.display()));
         }
         out
@@ -193,14 +206,20 @@ pub fn delete_selected_duplicates(groups: &[DuplicateGroup]) -> String {
                     deleted += 1;
                     est = est.saturating_add(g.file_size);
                     logs.push(format!(
-                        "✔ 삭제: {} ({})",
+                        "✔ {}: {} ({})",
+                        tr("Deleted", "삭제"),
                         copy_path.display(),
                         format_bytes(g.file_size)
                     ));
                 }
                 Err(e) => {
                     failed += 1;
-                    logs.push(format!("✖ 실패: {} ({})", copy_path.display(), e));
+                    logs.push(format!(
+                        "✖ {}: {} ({})",
+                        tr("Failed", "실패"),
+                        copy_path.display(),
+                        e
+                    ));
                 }
             }
         }
@@ -208,18 +227,33 @@ pub fn delete_selected_duplicates(groups: &[DuplicateGroup]) -> String {
 
     let after = root_free_bytes();
     let freed = after.saturating_sub(before);
-    let mut report = format!(
-        "━━ 중복 파일 정리 결과 ━━\n\n\
-         • 삭제 파일 : 성공 {}개 / 실패 {}개 (원본 보존됨)\n\
-         • 예상 확보 : {}\n\
-         • 여유 공간 : {} → {} (실제 확보: +{})\n\n[세부 내역]\n",
-        deleted,
-        failed,
-        format_bytes(est),
-        format_bytes(before),
-        format_bytes(after),
-        format_bytes(freed)
-    );
+    let mut report = if is_ko() {
+        format!(
+            "━━ 중복 파일 정리 결과 ━━\n\n\
+             • 삭제 파일 : 성공 {}개 / 실패 {}개 (원본 보존됨)\n\
+             • 예상 확보 : {}\n\
+             • 여유 공간 : {} → {} (실제 확보: +{})\n\n[세부 내역]\n",
+            deleted,
+            failed,
+            format_bytes(est),
+            format_bytes(before),
+            format_bytes(after),
+            format_bytes(freed)
+        )
+    } else {
+        format!(
+            "━━ Duplicate Cleanup Result ━━\n\n\
+             • Deleted    : {} succeeded / {} failed (originals kept)\n\
+             • Est. Saved : {}\n\
+             • Free Space : {} → {} (Freed: +{})\n\n[Details]\n",
+            deleted,
+            failed,
+            format_bytes(est),
+            format_bytes(before),
+            format_bytes(after),
+            format_bytes(freed)
+        )
+    };
     for l in logs {
         report.push_str(&format!("  {}\n", l));
     }
@@ -256,15 +290,29 @@ pub fn run_duplicates_cli() {
         }
     );
     for (idx, g) in groups.iter().take(20).enumerate() {
-        println!(
-            "{}. [절약 {}] ({} × {}개)",
-            idx + 1,
-            format_bytes(g.wasted_bytes()),
-            format_bytes(g.file_size),
-            g.paths.len()
-        );
+        if is_ko() {
+            println!(
+                "{}. [절약 {}] ({} × {}개)",
+                idx + 1,
+                format_bytes(g.wasted_bytes()),
+                format_bytes(g.file_size),
+                g.paths.len()
+            );
+        } else {
+            println!(
+                "{}. [Save {}] ({} × {} copies)",
+                idx + 1,
+                format_bytes(g.wasted_bytes()),
+                format_bytes(g.file_size),
+                g.paths.len()
+            );
+        }
         for (pi, p) in g.paths.iter().enumerate() {
-            let tag = if pi == 0 { "원본" } else { "사본" };
+            let tag = if pi == 0 {
+                tr("Original", "원본")
+            } else {
+                tr("Copy", "사본")
+            };
             println!("     [{}] {}", tag, p.display());
         }
     }

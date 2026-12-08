@@ -72,8 +72,8 @@ impl StorageTab {
             generation: 0,
             spinner_tick: 0,
             rx: None,
-            journal_size: "확인 중".to_string(),
-            cache_size: "확인 중".to_string(),
+            journal_size: tr("Checking", "확인 중").to_string(),
+            cache_size: tr("Checking", "확인 중").to_string(),
             partitions: Vec::new(),
             items: Vec::new(),
         }
@@ -111,8 +111,8 @@ impl StorageTab {
         self.loaded = false;
         self.loading = true;
         self.items.clear();
-        self.journal_size = "분석 중...".to_string();
-        self.cache_size = "분석 중...".to_string();
+        self.journal_size = tr("Analyzing...", "분석 중...").to_string();
+        self.cache_size = tr("Analyzing...", "분석 중...").to_string();
         self.load_partitions();
 
         let generation = self.generation;
@@ -181,7 +181,13 @@ impl StorageTab {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.invalidate();
                 self.start_async_load(true);
-                PendingAction::Status("스토리지 분석 데이터를 백그라운드에서 새로고침합니다.".to_string())
+                PendingAction::Status(
+                    tr(
+                        "Refreshing storage analytics in background...",
+                        "스토리지 분석 데이터를 백그라운드에서 새로고침합니다.",
+                    )
+                    .to_string(),
+                )
             }
             TabNavKey::Char('v') => {
                 self.mode = match self.mode {
@@ -191,13 +197,20 @@ impl StorageTab {
                 self.cursor = 0;
                 self.invalidate();
                 self.start_async_load(true);
-                PendingAction::Status("스토리지 분석 모드를 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched storage analysis mode.", "스토리지 분석 모드를 전환했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('w') | TabNavKey::Char('W') => PendingAction::OpenCleanupWizard,
             TabNavKey::Char('U') => PendingAction::OpenAppUninstaller,
             TabNavKey::Char('D') => PendingAction::OpenDuplicateFinder,
             TabNavKey::Char('p') => PendingAction::NeedInput {
-                title: "분석할 기준 디렉터리 경로 입력 (예: /var, /home, /)".to_string(),
+                title: tr(
+                    "Enter base directory path to analyze (e.g. /var, /home, /)",
+                    "분석할 기준 디렉터리 경로 입력 (예: /var, /home, /)",
+                )
+                .to_string(),
                 initial: self.path.clone(),
                 kind: DialogKind::StoragePath,
             },
@@ -208,7 +221,11 @@ impl StorageTab {
                         self.cursor = 0;
                         self.invalidate();
                         self.start_async_load(true);
-                        PendingAction::Status(format!("'{}' 하위 디렉터리로 이동했습니다.", t))
+                        PendingAction::Status(if is_ko() {
+                            format!("'{}' 하위 디렉터리로 이동했습니다.", t)
+                        } else {
+                            format!("Entered directory '{}'.", t)
+                        })
                     } else {
                         let qt = shell_quote(&t);
                         PendingAction::RunExternal {
@@ -230,34 +247,64 @@ impl StorageTab {
                         self.cursor = 0;
                         self.invalidate();
                         self.start_async_load(true);
-                        return PendingAction::Status(format!("상위 디렉터리('{}')로 이동했습니다.", p_str));
+                        return PendingAction::Status(if is_ko() {
+                            format!("상위 디렉터리('{}')로 이동했습니다.", p_str)
+                        } else {
+                            format!("Moved to parent directory '{}'.", p_str)
+                        });
                     }
                 }
                 PendingAction::None
             }
             TabNavKey::Char('l') | TabNavKey::Char('J') => PendingAction::NeedConfirm {
                 message: if is_macos() {
-                    "사용자 로그 캐시(~/Library/Logs) 내 7일 이상 된 파일을 정리하시겠습니까?".to_string()
+                    tr(
+                        "Clean files older than 7 days in ~/Library/Logs?",
+                        "사용자 로그 캐시(~/Library/Logs) 내 7일 이상 된 파일을 정리하시겠습니까?",
+                    )
+                    .to_string()
                 } else {
-                    "7일 이전 시스템 저널 로그(journalctl --vacuum-time=7d)를 정리하시겠습니까?".to_string()
+                    tr(
+                        "Vacuum system journal logs older than 7 days (journalctl --vacuum-time=7d)?",
+                        "7일 이전 시스템 저널 로그(journalctl --vacuum-time=7d)를 정리하시겠습니까?",
+                    )
+                    .to_string()
                 },
                 kind: DialogKind::StorageVacuumJournal,
             },
             TabNavKey::Char('c') => PendingAction::NeedConfirm {
                 message: if is_macos() {
-                    "/tmp 내 7일 이상 된 임시 파일을 정리하시겠습니까?".to_string()
+                    tr(
+                        "Clean temporary files older than 7 days in /tmp?",
+                        "/tmp 내 7일 이상 된 임시 파일을 정리하시겠습니까?",
+                    )
+                    .to_string()
                 } else {
-                    "APT 캐시 및 /tmp 내 7일 이상 된 임시 파일을 정리하시겠습니까?".to_string()
+                    tr(
+                        "Clean APT cache and temporary files older than 7 days in /tmp?",
+                        "APT 캐시 및 /tmp 내 7일 이상 된 임시 파일을 정리하시겠습니까?",
+                    )
+                    .to_string()
                 },
                 kind: DialogKind::StorageCleanCache,
             },
             TabNavKey::Char('x') => {
                 if let Some(t) = target {
                     if ["/", "/var", "/home", "/etc", "/usr", "/System", "/Library"].contains(&t.as_str()) || t == self.path {
-                        return PendingAction::Status("시스템 최상위 또는 현재 기준 폴더는 직접 삭제할 수 없습니다.".to_string());
+                        return PendingAction::Status(
+                            tr(
+                                "Cannot delete system root or current base directory directly.",
+                                "시스템 최상위 또는 현재 기준 폴더는 직접 삭제할 수 없습니다.",
+                            )
+                            .to_string(),
+                        );
                     }
                     PendingAction::NeedConfirm {
-                        message: format!("⚠ 정말로 '{}' 항목을 영구 삭제(rm -rf)하시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("⚠ 정말로 '{}' 항목을 영구 삭제(rm -rf)하시겠습니까?", t)
+                        } else {
+                            format!("⚠ Permanently delete '{}' (rm -rf)?", t)
+                        },
                         kind: DialogKind::StorageDelete(t),
                     }
                 } else {
@@ -266,9 +313,17 @@ impl StorageTab {
             }
             TabNavKey::Char('b') => {
                 let script = if is_macos() {
-                    "echo '=== [macOS 디스크/APFS 구조 (diskutil list)] ==='; diskutil list; echo ''; echo '=== [Inode 상세 (df -i -l)] ==='; df -i -l".to_string()
+                    format!(
+                        "echo '=== {} ==='; diskutil list; echo ''; echo '=== {} ==='; df -i -l",
+                        tr("[macOS Disk/APFS Layout (diskutil list)]", "[macOS 디스크/APFS 구조 (diskutil list)]"),
+                        tr("[Inode Details (df -i -l)]", "[Inode 상세 (df -i -l)]")
+                    )
                 } else {
-                    "echo '=== [블록 디바이스 트리 (lsblk)] ==='; lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,MOUNTPOINT,MODEL 2>/dev/null; echo ''; echo '=== [Inode 상세] ==='; df -iP -x tmpfs -x devtmpfs".to_string()
+                    format!(
+                        "echo '=== {} ==='; lsblk -o NAME,SIZE,TYPE,FSTYPE,FSUSE%,MOUNTPOINT,MODEL 2>/dev/null; echo ''; echo '=== {} ==='; df -iP -x tmpfs -x devtmpfs",
+                        tr("[Block Device Tree (lsblk)]", "[블록 디바이스 트리 (lsblk)]"),
+                        tr("[Inode Details]", "[Inode 상세]")
+                    )
                 };
                 PendingAction::RunExternal {
                     script,
@@ -448,8 +503,16 @@ impl StorageTab {
     pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
         self.load_sync(sudo);
         let mut out = vec![
-            format!("━━ [8] 스토리지 분석 (경로: {}) ━━", self.path),
-            format!("로그 점유: {} | 캐시 점유: {}", self.journal_size, self.cache_size),
+            if is_ko() {
+                format!("━━ [8] 스토리지 분석 (경로: {}) ━━", self.path)
+            } else {
+                format!("━━ [8] Storage Analysis (Path: {}) ━━", self.path)
+            },
+            if is_ko() {
+                format!("로그 점유: {} | 캐시 점유: {}", self.journal_size, self.cache_size)
+            } else {
+                format!("Logs: {} | Caches: {}", self.journal_size, self.cache_size)
+            },
         ];
         for item in self.items.iter().take(25) {
             out.push(format!("  • {:>10}  [{:<4}]  {}", item.size, item.kind, item.path));
@@ -582,15 +645,27 @@ pub fn format_partition_line(line: &str) -> Option<String> {
     let avail = cols[3];
     let pct = cols[4];
     let mount = cols[5..].join(" ");
-    Some(format!(
-        "{}  {:>6} / {:<6} (여유 {:>6}, 사용률 {:>4})  [{}]",
-        fit_width(&mount, 22),
-        used,
-        size,
-        avail,
-        pct,
-        fs
-    ))
+    Some(if is_ko() {
+        format!(
+            "{}  {:>6} / {:<6} (여유 {:>6}, 사용률 {:>4})  [{}]",
+            fit_width(&mount, 22),
+            used,
+            size,
+            avail,
+            pct,
+            fs
+        )
+    } else {
+        format!(
+            "{}  {:>6} / {:<6} (Free {:>6}, Used {:>4})  [{}]",
+            fit_width(&mount, 22),
+            used,
+            size,
+            avail,
+            pct,
+            fs
+        )
+    })
 }
 
 #[cfg(test)]

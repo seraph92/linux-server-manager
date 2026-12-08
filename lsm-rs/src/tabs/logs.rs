@@ -13,7 +13,14 @@ use crate::tabs::{DialogKind, PendingAction, TabNavKey};
 #[derive(Debug, Clone)]
 struct LogSource {
     id: &'static str,
-    name: &'static str,
+    name_en: &'static str,
+    name_ko: &'static str,
+}
+
+impl LogSource {
+    fn label(&self) -> &'static str {
+        tr(self.name_en, self.name_ko)
+    }
 }
 
 pub struct LogsTab {
@@ -37,24 +44,24 @@ impl LogsTab {
         let (sources, unit_name) = if is_macos() {
             (
                 vec![
-                    LogSource { id: "mac:all", name: "통합 로그(log show 5m)" },
-                    LogSource { id: "mac:err", name: "에러 로그(Error/Fault)" },
-                    LogSource { id: "mac:kernel", name: "커널 로그(kernel)" },
-                    LogSource { id: "mac:proc", name: "특정 프로세스 로그" },
-                    LogSource { id: "file:/var/log/system.log", name: "/var/log/system.log" },
-                    LogSource { id: "file:/var/log/install.log", name: "/var/log/install.log" },
+                    LogSource { id: "mac:all", name_en: "Unified Log (log show 5m)", name_ko: "통합 로그(log show 5m)" },
+                    LogSource { id: "mac:err", name_en: "Error Log (Error/Fault)", name_ko: "에러 로그(Error/Fault)" },
+                    LogSource { id: "mac:kernel", name_en: "Kernel Log (kernel)", name_ko: "커널 로그(kernel)" },
+                    LogSource { id: "mac:proc", name_en: "Process Log", name_ko: "특정 프로세스 로그" },
+                    LogSource { id: "file:/var/log/system.log", name_en: "/var/log/system.log", name_ko: "/var/log/system.log" },
+                    LogSource { id: "file:/var/log/install.log", name_en: "/var/log/install.log", name_ko: "/var/log/install.log" },
                 ],
                 "sshd".to_string(),
             )
         } else {
             (
                 vec![
-                    LogSource { id: "journal:all", name: "시스템 전체(journalctl)" },
-                    LogSource { id: "journal:err", name: "에러/치명적 로그(-p err)" },
-                    LogSource { id: "journal:kernel", name: "커널 로그(dmesg/-k)" },
-                    LogSource { id: "journal:unit", name: "특정 유닛 로그(-u)" },
-                    LogSource { id: "file:/var/log/syslog", name: "/var/log/syslog" },
-                    LogSource { id: "file:/var/log/auth.log", name: "/var/log/auth.log" },
+                    LogSource { id: "journal:all", name_en: "System All (journalctl)", name_ko: "시스템 전체(journalctl)" },
+                    LogSource { id: "journal:err", name_en: "Error/Critical (-p err)", name_ko: "에러/치명적 로그(-p err)" },
+                    LogSource { id: "journal:kernel", name_en: "Kernel Log (dmesg/-k)", name_ko: "커널 로그(dmesg/-k)" },
+                    LogSource { id: "journal:unit", name_en: "Specific Unit (-u)", name_ko: "특정 유닛 로그(-u)" },
+                    LogSource { id: "file:/var/log/syslog", name_en: "/var/log/syslog", name_ko: "/var/log/syslog" },
+                    LogSource { id: "file:/var/log/auth.log", name_en: "/var/log/auth.log", name_ko: "/var/log/auth.log" },
                 ],
                 "ssh.service".to_string(),
             )
@@ -111,10 +118,17 @@ impl LogsTab {
                         .ok()
                         .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
                 } else {
-                    Some(format!(
-                        "[안내] {} 파일 조회에는 관리자 권한이 필요합니다. [A] 키로 sudo 인증 후 [R] 키로 새로고침하세요.",
-                        path
-                    ))
+                    Some(if is_ko() {
+                        format!(
+                            "[안내] {} 파일 조회에는 관리자 권한이 필요합니다. [A] 키로 sudo 인증 후 [R] 키로 새로고침하세요.",
+                            path
+                        )
+                    } else {
+                        format!(
+                            "[Notice] Root privileges required to read {}. Press [A] to authenticate sudo, then [R] to refresh.",
+                            path
+                        )
+                    })
                 }
             }
             _ => None,
@@ -136,13 +150,21 @@ impl LogsTab {
                 self.source_idx = (self.source_idx + 1) % self.sources.len();
                 self.scroll = 0;
                 self.loaded = false;
-                PendingAction::Status(format!("로그 소스 변경: {}", self.sources[self.source_idx].name))
+                PendingAction::Status(format!(
+                    "{}: {}",
+                    tr("Log source changed", "로그 소스 변경"),
+                    self.sources[self.source_idx].label()
+                ))
             }
             TabNavKey::Left => {
                 self.source_idx = (self.source_idx + self.sources.len() - 1) % self.sources.len();
                 self.scroll = 0;
                 self.loaded = false;
-                PendingAction::Status(format!("로그 소스 변경: {}", self.sources[self.source_idx].name))
+                PendingAction::Status(format!(
+                    "{}: {}",
+                    tr("Log source changed", "로그 소스 변경"),
+                    self.sources[self.source_idx].label()
+                ))
             }
             TabNavKey::Up | TabNavKey::Char('k') => {
                 self.scroll = self.scroll.saturating_add(3);
@@ -162,19 +184,29 @@ impl LogsTab {
             }
             TabNavKey::Char('b') => {
                 self.scroll = 0;
-                PendingAction::Status("가장 최신 로그 위치로 이동했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Jumped to latest log entries.", "가장 최신 로그 위치로 이동했습니다.").to_string(),
+                )
             }
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("로그를 새로고침했습니다.".to_string())
+                PendingAction::Status(tr("Refreshed logs.", "로그를 새로고침했습니다.").to_string())
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
-                title: "로그 내 검색할 키워드 입력 (초기화하려면 빈 값 입력)".to_string(),
+                title: tr(
+                    "Enter log filter keyword (empty to clear)",
+                    "로그 내 검색할 키워드 입력 (초기화하려면 빈 값 입력)",
+                )
+                .to_string(),
                 initial: self.grep.clone(),
                 kind: DialogKind::LogFilter,
             },
             TabNavKey::Char('u') => PendingAction::NeedInput {
-                title: "조회할 서비스/프로세스 이름 입력 (예: ssh.service / sshd)".to_string(),
+                title: tr(
+                    "Enter service/process name (e.g. ssh.service / sshd)",
+                    "조회할 서비스/프로세스 이름 입력 (예: ssh.service / sshd)",
+                )
+                .to_string(),
                 initial: self.unit_name.clone(),
                 kind: DialogKind::LogUnit,
             },
@@ -182,14 +214,14 @@ impl LogsTab {
                 let src = self.sources[self.source_idx].id;
                 let qu = shell_quote(&self.unit_name);
                 let (script, privileged) = match src {
-                    "mac:all" => ("echo '=== macOS 실시간 로그 (Ctrl+C 종료) ==='; log stream --style compact".to_string(), false),
-                    "mac:err" => ("echo '=== macOS 실시간 에러 로그 (Ctrl+C 종료) ==='; log stream --level error --style compact".to_string(), false),
-                    "mac:kernel" => ("echo '=== macOS 실시간 커널 로그 (Ctrl+C 종료) ==='; log stream --predicate 'process == \"kernel\"' --style compact".to_string(), false),
-                    "mac:proc" => (format!("echo '=== macOS {} 실시간 로그 (Ctrl+C 종료) ==='; log stream --predicate 'process == \"{}\"' --style compact", self.unit_name, self.unit_name.replace('"', "")), false),
-                    "journal:all" => ("echo '=== 실시간 로그 (Ctrl+C 종료) ==='; journalctl -f".to_string(), false),
-                    "journal:err" => ("echo '=== 실시간 에러 로그 (Ctrl+C 종료) ==='; journalctl -p err..emerg -f".to_string(), false),
-                    "journal:kernel" => ("echo '=== 실시간 커널 로그 (Ctrl+C 종료) ==='; journalctl -k -f".to_string(), false),
-                    "journal:unit" => (format!("echo '=== 실시간 {} 로그 (Ctrl+C 종료) ==='; journalctl -u {} -f", self.unit_name, qu), false),
+                    "mac:all" => (format!("echo '=== {} ==='; log stream --style compact", tr("macOS Live Log (Ctrl+C to exit)", "macOS 실시간 로그 (Ctrl+C 종료)")), false),
+                    "mac:err" => (format!("echo '=== {} ==='; log stream --level error --style compact", tr("macOS Live Error Log (Ctrl+C to exit)", "macOS 실시간 에러 로그 (Ctrl+C 종료)")), false),
+                    "mac:kernel" => (format!("echo '=== {} ==='; log stream --predicate 'process == \"kernel\"' --style compact", tr("macOS Live Kernel Log (Ctrl+C to exit)", "macOS 실시간 커널 로그 (Ctrl+C 종료)")), false),
+                    "mac:proc" => (format!("echo '=== macOS {} (Ctrl+C) ==='; log stream --predicate 'process == \"{}\"' --style compact", self.unit_name, self.unit_name.replace('"', "")), false),
+                    "journal:all" => (format!("echo '=== {} ==='; journalctl -f", tr("Live Log (Ctrl+C to exit)", "실시간 로그 (Ctrl+C 종료)")), false),
+                    "journal:err" => (format!("echo '=== {} ==='; journalctl -p err..emerg -f", tr("Live Error Log (Ctrl+C to exit)", "실시간 에러 로그 (Ctrl+C 종료)")), false),
+                    "journal:kernel" => (format!("echo '=== {} ==='; journalctl -k -f", tr("Live Kernel Log (Ctrl+C to exit)", "실시간 커널 로그 (Ctrl+C 종료)")), false),
+                    "journal:unit" => (format!("echo '=== {} (Ctrl+C) ==='; journalctl -u {} -f", self.unit_name, qu), false),
                     s if s.starts_with("file:") => (format!("tail -f {}", shell_quote(&s[5..])), true),
                     _ => return PendingAction::None,
                 };
@@ -233,7 +265,7 @@ impl LogsTab {
         };
         let header = Paragraph::new(Line::from(vec![
             Span::styled(tr(" Source: ", " 소스: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::styled(format!("{}{}", src.name, unit_info), Style::default().fg(Color::White).bg(Color::Blue)),
+            Span::styled(format!("{}{}", src.label(), unit_info), Style::default().fg(Color::White).bg(Color::Blue)),
             Span::raw("  │  "),
             Span::styled(tr("Filter: ", "검색어: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::styled(grep_str, Style::default().fg(Color::Yellow)),
@@ -299,8 +331,9 @@ impl LogsTab {
     pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
         self.load(sudo, true);
         let mut out = vec![format!(
-            "━━ [3] 로그 스냅샷 ({}) ━━",
-            self.sources[self.source_idx].name
+            "{} ({}) ━━",
+            tr("━━ [3] Log Snapshot", "━━ [3] 로그 스냅샷"),
+            self.sources[self.source_idx].label()
         )];
         for l in self.lines.iter().rev().take(30).rev() {
             out.push(format!("  {}", l));

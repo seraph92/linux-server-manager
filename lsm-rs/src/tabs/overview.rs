@@ -141,9 +141,15 @@ impl OverviewTab {
         let hrs = (up % 86400) / 3600;
         let mins = (up % 3600) / 60;
         self.uptime_str = if days > 0 {
-            format!("{}일 {}시간 {}분", days, hrs, mins)
-        } else {
+            if is_ko() {
+                format!("{}일 {}시간 {}분", days, hrs, mins)
+            } else {
+                format!("{}d {}h {}m", days, hrs, mins)
+            }
+        } else if is_ko() {
             format!("{}시간 {}분", hrs, mins)
+        } else {
+            format!("{}h {}m", hrs, mins)
         };
 
         let la = System::load_average();
@@ -235,10 +241,17 @@ impl OverviewTab {
                 self.gpus.clear();
                 self.net_ifaces.clear();
                 self.refresh();
-                PendingAction::Status("리소스 및 GPU 데이터를 새로고침했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Refreshed resource & GPU metrics.", "리소스 및 GPU 데이터를 새로고침했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('c') | TabNavKey::Char('C') => PendingAction::ShowDetail {
-                title: "CPU 아키텍처, 가상화 및 하드웨어 특성 리포트".to_string(),
+                title: tr(
+                    "CPU Architecture, Virtualization & Hardware Features",
+                    "CPU 아키텍처, 가상화 및 하드웨어 특성 리포트",
+                )
+                .to_string(),
                 content: build_cpu_detail_report(),
             },
             TabNavKey::Char('v') | TabNavKey::Char('V') => {
@@ -496,12 +509,22 @@ impl OverviewTab {
             0
         };
         let mut out = vec![
-            "━━ [1] 시스템 리소스 및 GPU 요약 (Overview) ━━".to_string(),
+            tr(
+                "━━ [1] System Resource & GPU Overview ━━",
+                "━━ [1] 시스템 리소스 및 GPU 요약 (Overview) ━━",
+            )
+            .to_string(),
             format!("OS / Kernel : {} ({})", self.os_name, self.kernel),
-            format!("가동시간    : {} | Load Avg: {}", self.uptime_str, self.load_avg),
             format!(
-                "CPU ({}코어) : {}%{}",
+                "{:<11} : {} | Load Avg: {}",
+                tr("Uptime", "가동시간"),
+                self.uptime_str,
+                self.load_avg
+            ),
+            format!(
+                "CPU ({:>2}{}) : {}%{}",
                 self.cpu_cores,
+                tr("c", "코어"),
                 self.cpu_pct,
                 self.cpu_temp.map(|t| format!(" ({}°C)", t)).unwrap_or_default()
             ),
@@ -518,12 +541,14 @@ impl OverviewTab {
                 swap_pct
             ),
             format!(
-                "네트워크    : RX {} / TX {}",
+                "{:<11} : RX {} / TX {}",
+                tr("Network", "네트워크"),
                 format_bps(self.net_rx_bps),
                 format_bps(self.net_tx_bps)
             ),
             format!(
-                "디스크 I/O  : Read {} / Write {}",
+                "{:<11} : Read {} / Write {}",
+                tr("Disk I/O", "디스크 I/O"),
                 format_bps(self.disk_r_bps),
                 format_bps(self.disk_w_bps)
             ),
@@ -534,7 +559,7 @@ impl OverviewTab {
                 out.push(format!("  • {} | {}", g.model, g.detail));
             }
         }
-        out.push("── 파티션 ──".to_string());
+        out.push(tr("── Partitions ──", "── 파티션 ──").to_string());
         for d in &self.disk_rows {
             out.push(format!(
                 "  • {:<20} {:>3}% ({}/{}) [{}]",
@@ -545,7 +570,7 @@ impl OverviewTab {
                 d.fs
             ));
         }
-        out.push("── 상위 CPU 프로세스 ──".to_string());
+        out.push(tr("── Top CPU Processes ──", "── 상위 CPU 프로세스 ──").to_string());
         for p in &self.top_procs {
             out.push(format!(
                 "  • PID {:<7} CPU {:>5.1}% MEM {:>5}MB  {}",
@@ -628,7 +653,14 @@ fn detect_gpus() -> Vec<GpuInfo> {
                     if !model.is_empty() {
                         out.push(GpuInfo {
                             model: model.clone(),
-                            detail: format!("코어: {} │ 메모리: {} │ Metal: {}", cores, vram, metal),
+                            detail: format!(
+                                "{}: {} │ {}: {} │ Metal: {}",
+                                tr("Cores", "코어"),
+                                cores,
+                                tr("Memory", "메모리"),
+                                vram,
+                                metal
+                            ),
                             util_pct: None,
                         });
                     }
@@ -649,7 +681,14 @@ fn detect_gpus() -> Vec<GpuInfo> {
             if !model.is_empty() {
                 out.push(GpuInfo {
                     model,
-                    detail: format!("코어: {} │ 메모리: {} │ Metal: {}", cores, vram, metal),
+                    detail: format!(
+                        "{}: {} │ {}: {} │ Metal: {}",
+                        tr("Cores", "코어"),
+                        cores,
+                        tr("Memory", "메모리"),
+                        vram,
+                        metal
+                    ),
                     util_pct: None,
                 });
             }
@@ -670,7 +709,13 @@ fn detect_gpus() -> Vec<GpuInfo> {
                 let util = cols[1].parse::<u8>().ok();
                 out.push(GpuInfo {
                     model: cols[0].to_string(),
-                    detail: format!("VRAM: {}/{} MiB │ 온도: {}°C", cols[2], cols[3], cols[4]),
+                    detail: format!(
+                        "VRAM: {}/{} MiB │ {}: {}°C",
+                        cols[2],
+                        cols[3],
+                        tr("Temp", "온도"),
+                        cols[4]
+                    ),
                     util_pct: util,
                 });
             }
@@ -713,8 +758,14 @@ fn detect_net_ifaces() -> Vec<NetIfaceRow> {
 pub fn build_cpu_detail_report() -> String {
     if is_macos() {
         let mut s = String::new();
-        s.push_str("━━ macOS CPU 아키텍처, 가상화(Hypervisor) 및 하드웨어 특성 리포트 ━━\n\n");
-        s.push_str("[1. CPU 모델, 코어 및 캐시 정보 (sysctl)]\n");
+        s.push_str(tr(
+            "━━ macOS CPU Architecture, Hypervisor & Hardware Features ━━\n\n",
+            "━━ macOS CPU 아키텍처, 가상화(Hypervisor) 및 하드웨어 특성 리포트 ━━\n\n",
+        ));
+        s.push_str(tr(
+            "[1. CPU Model, Cores & Cache (sysctl)]\n",
+            "[1. CPU 모델, 코어 및 캐시 정보 (sysctl)]\n",
+        ));
         if let Some(out) = run_cmd(
             "sysctl",
             &[
@@ -733,11 +784,18 @@ pub fn build_cpu_detail_report() -> String {
                 s.push_str(&format!("  {}\n", line));
             }
         }
-        s.push_str("\n[2. 하드웨어 가상화 (Hypervisor.framework / VT-x)]\n");
+        s.push_str(tr(
+            "\n[2. Hardware Virtualization (Hypervisor.framework / VT-x)]\n",
+            "\n[2. 하드웨어 가상화 (Hypervisor.framework / VT-x)]\n",
+        ));
         let hv = run_cmd("sysctl", &["-n", "kern.hv_support"])
             .map(|v| v.trim().to_string())
             .unwrap_or_else(|| "0".to_string());
-        s.push_str(&format!("  kern.hv_support : {} (1=가상화 지원)\n", hv));
+        s.push_str(&format!(
+            "  kern.hv_support : {} {}\n",
+            hv,
+            tr("(1=supported)", "(1=가상화 지원)")
+        ));
         if let Some(feats) = run_shell("sysctl -a 2>/dev/null | grep -E '^(machdep\\.cpu\\.features|machdep\\.cpu\\.leaf7_features|hw\\.optional\\.arm)' | head -n 30") {
             for line in feats.lines() {
                 s.push_str(&format!("  {}\n", line));
@@ -747,8 +805,14 @@ pub fn build_cpu_detail_report() -> String {
     }
 
     let mut s = String::new();
-    s.push_str("━━ CPU 아키텍처, 가상화(VT-x/AMD-V/KVM) 및 명령어 특성 상세 리포트 ━━\n\n");
-    s.push_str("[1. 기본 아키텍처, 토폴로지 및 캐시]\n");
+    s.push_str(tr(
+        "━━ CPU Architecture, Virtualization (VT-x/AMD-V/KVM) & Features ━━\n\n",
+        "━━ CPU 아키텍처, 가상화(VT-x/AMD-V/KVM) 및 명령어 특성 상세 리포트 ━━\n\n",
+    ));
+    s.push_str(tr(
+        "[1. Architecture, Topology & Cache]\n",
+        "[1. 기본 아키텍처, 토폴로지 및 캐시]\n",
+    ));
     if let Some(lscpu) = run_shell("LC_ALL=C lscpu 2>/dev/null | grep -E '^(Architecture|CPU op-mode|Vendor ID|Model name|CPU\\(s\\)|Thread|Core|Socket|NUMA|Virtualization|L1|L2|L3)'") {
         for line in lscpu.lines() {
             s.push_str(&format!("  {}\n", line));
@@ -764,24 +828,36 @@ pub fn build_cpu_detail_report() -> String {
         .unwrap_or_default();
     let has_flag = |f: &str| flags_line.contains(&format!(" {} ", f));
 
-    s.push_str("\n[2. 하드웨어 가상화 및 하이퍼바이저]\n");
-    s.push_str(&format!("  • Intel VT-x (vmx) : {}\n", if has_flag("vmx") { "지원" } else { "미지원" }));
-    s.push_str(&format!("  • AMD-V (svm)      : {}\n", if has_flag("svm") { "지원" } else { "미지원" }));
+    s.push_str(tr(
+        "\n[2. Hardware Virtualization & Hypervisor]\n",
+        "\n[2. 하드웨어 가상화 및 하이퍼바이저]\n",
+    ));
+    s.push_str(&format!(
+        "  • Intel VT-x (vmx) : {}\n",
+        if has_flag("vmx") { tr("Supported", "지원") } else { tr("Not supported", "미지원") }
+    ));
+    s.push_str(&format!(
+        "  • AMD-V (svm)      : {}\n",
+        if has_flag("svm") { tr("Supported", "지원") } else { tr("Not supported", "미지원") }
+    ));
     s.push_str(&format!(
         "  • /dev/kvm         : {}\n",
         if std::path::Path::new("/dev/kvm").exists() {
-            "활성화됨"
+            tr("Active", "활성화됨")
         } else {
-            "비활성"
+            tr("Inactive", "비활성")
         }
     ));
 
-    s.push_str("\n[3. 연산/보안 CPU Flags]\n");
+    s.push_str(tr("\n[3. Compute / Security CPU Flags]\n", "\n[3. 연산/보안 CPU Flags]\n"));
     for f in ["aes", "rdrand", "avx", "avx2", "fma", "avx512f", "nx", "smep", "smap"] {
         s.push_str(&format!("  • {:<10} : {}\n", f, if has_flag(f) { "✔" } else { "✖" }));
     }
 
-    s.push_str("\n[4. CPU 보안 취약점 커널 완화 현황]\n");
+    s.push_str(tr(
+        "\n[4. CPU Security Vulnerability Mitigations]\n",
+        "\n[4. CPU 보안 취약점 커널 완화 현황]\n",
+    ));
     if let Ok(entries) = std::fs::read_dir("/sys/devices/system/cpu/vulnerabilities") {
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();

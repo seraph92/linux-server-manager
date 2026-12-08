@@ -168,37 +168,53 @@ impl ServicesTab {
                 self.submode = SvcSubMode::Processes;
                 self.cursor = 0;
                 self.loaded = false;
-                PendingAction::Status("프로세스 관리 모드로 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched to Process Management mode.", "프로세스 관리 모드로 전환했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('v') => {
                 self.submode = SvcSubMode::Services;
                 self.cursor = 0;
                 self.loaded = false;
-                PendingAction::Status("서비스 관리 모드로 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched to Service Management mode.", "서비스 관리 모드로 전환했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
-                title: "검색할 서비스/프로세스 이름 입력 (빈 값이면 전체 보기)".to_string(),
+                title: tr(
+                    "Enter service/process name to filter (empty for all)",
+                    "검색할 서비스/프로세스 이름 입력 (빈 값이면 전체 보기)",
+                )
+                .to_string(),
                 initial: self.filter.clone(),
                 kind: DialogKind::SvcFilter,
             },
             TabNavKey::Char('c') if self.submode == SvcSubMode::Processes => {
                 self.proc_sort = ProcSort::Cpu;
                 self.loaded = false;
-                PendingAction::Status("CPU 사용률 순으로 정렬합니다.".to_string())
+                PendingAction::Status(tr("Sorting by CPU usage.", "CPU 사용률 순으로 정렬합니다.").to_string())
             }
             TabNavKey::Char('m') if self.submode == SvcSubMode::Processes => {
                 self.proc_sort = ProcSort::Mem;
                 self.loaded = false;
-                PendingAction::Status("메모리 사용률 순으로 정렬합니다.".to_string())
+                PendingAction::Status(
+                    tr("Sorting by Memory usage.", "메모리 사용률 순으로 정렬합니다.").to_string(),
+                )
             }
             TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("목록을 새로고침했습니다.".to_string())
+                PendingAction::Status(tr("Refreshed list.", "목록을 새로고침했습니다.").to_string())
             }
             TabNavKey::Char('s') if self.submode == SvcSubMode::Services => {
                 if let Some(t) = target {
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' 서비스를 시작(start)하시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("'{}' 서비스를 시작(start)하시겠습니까?", t)
+                        } else {
+                            format!("Start service '{}'?", t)
+                        },
                         kind: DialogKind::SvcStart(t),
                     }
                 } else {
@@ -208,7 +224,11 @@ impl ServicesTab {
             TabNavKey::Char('x') if self.submode == SvcSubMode::Services => {
                 if let Some(t) = target {
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' 서비스를 중지(stop)하시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("'{}' 서비스를 중지(stop)하시겠습니까?", t)
+                        } else {
+                            format!("Stop service '{}'?", t)
+                        },
                         kind: DialogKind::SvcStop(t),
                     }
                 } else {
@@ -218,7 +238,11 @@ impl ServicesTab {
             TabNavKey::Char('r') if self.submode == SvcSubMode::Services => {
                 if let Some(t) = target {
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' 서비스를 재시작(restart)하시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("'{}' 서비스를 재시작(restart)하시겠습니까?", t)
+                        } else {
+                            format!("Restart service '{}'?", t)
+                        },
                         kind: DialogKind::SvcRestart(t),
                     }
                 } else {
@@ -230,9 +254,17 @@ impl ServicesTab {
                     let is_en = run_cmd("systemctl", &["is-enabled", &t])
                         .map(|s| s.trim() == "enabled")
                         .unwrap_or(false);
-                    let verb = if is_en { "비활성화(disable)" } else { "활성화(enable)" };
+                    let verb = if is_en {
+                        tr("disable", "비활성화(disable)")
+                    } else {
+                        tr("enable", "활성화(enable)")
+                    };
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' 자동 시작을 {}하시겠습니까?", t, verb),
+                        message: if is_ko() {
+                            format!("'{}' 자동 시작을 {}하시겠습니까?", t, verb)
+                        } else {
+                            format!("{} auto-start for '{}'?", verb, t)
+                        },
                         kind: DialogKind::SvcToggleEnable(t, is_en),
                     }
                 } else {
@@ -242,7 +274,11 @@ impl ServicesTab {
             TabNavKey::Char('t') if self.submode == SvcSubMode::Processes => {
                 if let Some(t) = target {
                     PendingAction::NeedConfirm {
-                        message: format!("PID {} 프로세스에 종료 신호(SIGTERM)를 보내시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("PID {} 프로세스에 종료 신호(SIGTERM)를 보내시겠습니까?", t)
+                        } else {
+                            format!("Send SIGTERM to process PID {}?", t)
+                        },
                         kind: DialogKind::ProcTerm(t),
                     }
                 } else {
@@ -252,7 +288,11 @@ impl ServicesTab {
             TabNavKey::Char('K') if self.submode == SvcSubMode::Processes => {
                 if let Some(t) = target {
                     PendingAction::NeedConfirm {
-                        message: format!("PID {} 프로세스를 강제 종료(SIGKILL -9)하시겠습니까?", t),
+                        message: if is_ko() {
+                            format!("PID {} 프로세스를 강제 종료(SIGKILL -9)하시겠습니까?", t)
+                        } else {
+                            format!("Force kill (SIGKILL -9) process PID {}?", t)
+                        },
                         kind: DialogKind::ProcKill(t),
                     }
                 } else {
@@ -270,14 +310,19 @@ impl ServicesTab {
                         }
                     } else {
                         format!(
-                            "echo '=== 프로세스 상세 정보 (PID: {}) ==='; ps -fp {}; echo ''; lsof -p {} 2>/dev/null | head -n 25",
-                            t, qt, qt
+                            "echo '=== {} (PID: {}) ==='; ps -fp {}; echo ''; lsof -p {} 2>/dev/null | head -n 25",
+                            tr("Process Details", "프로세스 상세 정보"),
+                            t,
+                            qt,
+                            qt
                         )
                     };
-                    let content = run_shell(&script).unwrap_or_else(|| "상세 정보를 가져올 수 없습니다.".to_string());
+                    let content = run_shell(&script).unwrap_or_else(|| {
+                        tr("Unable to fetch details.", "상세 정보를 가져올 수 없습니다.").to_string()
+                    });
                     let _ = sudo;
                     PendingAction::ShowDetail {
-                        title: format!("상세 정보: {}", t),
+                        title: format!("{}: {}", tr("Details", "상세 정보"), t),
                         content,
                     }
                 } else {

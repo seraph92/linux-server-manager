@@ -205,7 +205,7 @@ impl PackagesTab {
                                         cur_ver: cols[1..].join(" "),
                                         new_ver: "-".to_string(),
                                         arch: "cask".to_string(),
-                                        suite: "Homebrew Cask (GUI 앱)".to_string(),
+                                        suite: tr("Homebrew Cask (GUI App)", "Homebrew Cask (GUI 앱)").to_string(),
                                     });
                                 }
                             }
@@ -249,7 +249,7 @@ impl PackagesTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("패키지 목록을 새로고침했습니다.".to_string())
+                PendingAction::Status(tr("Refreshed package list.", "패키지 목록을 새로고침했습니다.").to_string())
             }
             TabNavKey::Char('v') => {
                 self.view_mode = match self.view_mode {
@@ -258,10 +258,16 @@ impl PackagesTab {
                 };
                 self.cursor = 0;
                 self.loaded = false;
-                PendingAction::Status("패키지 조회 모드를 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched package view mode.", "패키지 조회 모드를 전환했습니다.").to_string(),
+                )
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
-                title: "검색할 패키지 이름 입력 (빈 값이면 전체)".to_string(),
+                title: tr(
+                    "Enter package name to filter (empty for all)",
+                    "검색할 패키지 이름 입력 (빈 값이면 전체)",
+                )
+                .to_string(),
                 initial: self.filter.clone(),
                 kind: DialogKind::PkgFilter,
             },
@@ -270,13 +276,19 @@ impl PackagesTab {
                     script: "brew update".to_string(),
                     privileged: false,
                     reload_active_tab: true,
-                    status_after: Some("Homebrew 저장소 갱신(brew update) 완료.".to_string()),
+                    status_after: Some(
+                        tr(
+                            "Homebrew repository updated (brew update).",
+                            "Homebrew 저장소 갱신(brew update) 완료.",
+                        )
+                        .to_string(),
+                    ),
                 },
                 PkgManager::Apt => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                     script: "apt update".to_string(),
                     privileged: true,
                     reload_active_tab: true,
-                    status_after: Some("apt update 완료.".to_string()),
+                    status_after: Some(tr("apt update complete.", "apt update 완료.").to_string()),
                 })),
                 PkgManager::Dnf | PkgManager::Yum => {
                     let mgr = if self.manager == PkgManager::Dnf { "dnf" } else { "yum" };
@@ -284,34 +296,52 @@ impl PackagesTab {
                         script: format!("{} makecache", mgr),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("패키지 캐시 갱신 완료.".to_string()),
+                        status_after: Some(
+                            tr("Package cache refreshed.", "패키지 캐시 갱신 완료.").to_string(),
+                        ),
                     }))
                 }
                 _ => PendingAction::None,
             },
             TabNavKey::Char('U') => PendingAction::NeedConfirm {
-                message: format!("업그레이드 가능한 전체 패키지({}개)를 일괄 업그레이드하시겠습니까?", total),
+                message: if is_ko() {
+                    format!("업그레이드 가능한 전체 패키지({}개)를 일괄 업그레이드하시겠습니까?", total)
+                } else {
+                    format!("Upgrade all {} upgradable packages?", total)
+                },
                 kind: DialogKind::PkgUpgradeAll,
             },
             TabNavKey::Char('s') => target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                message: format!("선택한 '{}' 패키지를 최신 버전으로 업데이트하시겠습니까?", t),
+                message: if is_ko() {
+                    format!("선택한 '{}' 패키지를 최신 버전으로 업데이트하시겠습니까?", t)
+                } else {
+                    format!("Upgrade selected package '{}'?", t)
+                },
                 kind: DialogKind::PkgUpgradeOne(t),
             }),
             TabNavKey::Char('i') => PendingAction::NeedInput {
-                title: "새로 설치할 패키지 이름 입력 (공백 구분 가능)".to_string(),
+                title: tr(
+                    "Enter package name(s) to install (space-separated)",
+                    "새로 설치할 패키지 이름 입력 (공백 구분 가능)",
+                )
+                .to_string(),
                 initial: String::new(),
                 kind: DialogKind::PkgInstall,
             },
             TabNavKey::Char('x') => {
                 let def = target.unwrap_or_default();
                 PendingAction::NeedInput {
-                    title: "삭제(remove)할 패키지 이름 확인".to_string(),
+                    title: tr("Confirm package name to remove", "삭제(remove)할 패키지 이름 확인").to_string(),
                     initial: def,
                     kind: DialogKind::PkgRemove,
                 }
             }
             TabNavKey::Char('a') => PendingAction::NeedConfirm {
-                message: "불필요한 의존성 패키지 및 캐시를 정리하시겠습니까?".to_string(),
+                message: tr(
+                    "Clean unused dependencies and package caches?",
+                    "불필요한 의존성 패키지 및 캐시를 정리하시겠습니까?",
+                )
+                .to_string(),
                 kind: DialogKind::PkgClean,
             },
             TabNavKey::Enter => {
@@ -473,12 +503,21 @@ impl PackagesTab {
 
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.load(true);
-        let mut out = vec![format!(
-            "━━ [6] 패키지 현황 ({}, 업데이트 가능 {}개 / 전체 설치 {}개) ━━",
-            self.manager.as_str(),
-            self.items.len(),
-            self.total_installed
-        )];
+        let mut out = vec![if is_ko() {
+            format!(
+                "━━ [6] 패키지 현황 ({}, 업데이트 가능 {}개 / 전체 설치 {}개) ━━",
+                self.manager.as_str(),
+                self.items.len(),
+                self.total_installed
+            )
+        } else {
+            format!(
+                "━━ [6] Packages ({}, {} upgradable / {} installed) ━━",
+                self.manager.as_str(),
+                self.items.len(),
+                self.total_installed
+            )
+        }];
         for p in self.items.iter().take(40) {
             out.push(format!(
                 "  • {:<26} {} -> {} [{}]",
@@ -530,7 +569,7 @@ pub fn parse_brew_outdated_line(line: &str, is_cask: bool) -> Option<PkgEntry> {
         new_ver,
         arch: if is_cask { "cask" } else { "formula" }.to_string(),
         suite: if is_cask {
-            "homebrew-cask (GUI 앱)"
+            tr("homebrew-cask (GUI App)", "homebrew-cask (GUI 앱)")
         } else {
             "homebrew"
         }

@@ -94,7 +94,7 @@ impl HardwareTab {
                     let internal = extract("Internal:");
                     let smart = extract("SMART Status:");
                     let mtag = if internal == "No" || proto == "USB" {
-                        format!("외장({})", if proto.is_empty() { "USB" } else { &proto })
+                        format!("{}({})", tr("Ext", "외장"), if proto.is_empty() { "USB" } else { &proto })
                     } else if solid == "Yes" {
                         format!("SSD({})", if proto.is_empty() { "NVMe" } else { &proto })
                     } else {
@@ -106,7 +106,7 @@ impl HardwareTab {
                     ))
                     .map(|s| s.trim().to_string())
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "APFS/컨테이너".to_string());
+                    .unwrap_or_else(|| tr("APFS/Container", "APFS/컨테이너").to_string());
 
                     disks.push(HwItem {
                         kind: "DISK".to_string(),
@@ -141,7 +141,7 @@ impl HardwareTab {
                             kind: "USB".to_string(),
                             key_val: format!("{}|{}:{}", cols[0].trim(), vid, pid),
                             dev_col: "USB-Port".to_string(),
-                            type_col: "외부/USB장치".to_string(),
+                            type_col: tr("Ext/USB Device", "외부/USB장치").to_string(),
                             size_spd: if cols[3].trim().is_empty() { "-" } else { cols[3].trim() }.to_string(),
                             model: cols[0].trim().to_string(),
                             serial_id: format!("ID {}:{}", vid, pid),
@@ -198,7 +198,7 @@ impl HardwareTab {
                             kind: "USB".to_string(),
                             key_val: format!("{}:{}|{}", bus, dev, vid_pid),
                             dev_col: format!("Bus{}:Dev{}", bus, dev),
-                            type_col: "USB장치".to_string(),
+                            type_col: tr("USB Device", "USB장치").to_string(),
                             size_spd: "-".to_string(),
                             model: desc,
                             serial_id: format!("ID {}", vid_pid),
@@ -234,7 +234,13 @@ impl HardwareTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("디스크 및 USB 디바이스 목록을 새로고침했습니다.".to_string())
+                PendingAction::Status(
+                    tr(
+                        "Refreshed disk and USB device list.",
+                        "디스크 및 USB 디바이스 목록을 새로고침했습니다.",
+                    )
+                    .to_string(),
+                )
             }
             TabNavKey::Char('v') => {
                 self.mode = match self.mode {
@@ -244,7 +250,10 @@ impl HardwareTab {
                 };
                 self.cursor = 0;
                 self.loaded = false;
-                PendingAction::Status("하드웨어 보기 모드를 전환했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Switched hardware view mode.", "하드웨어 보기 모드를 전환했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Enter | TabNavKey::Char('i') => {
                 if let Some(t) = target {
@@ -290,11 +299,21 @@ impl HardwareTab {
                 if !command_exists("smartctl") {
                     if !is_macos() {
                         return PendingAction::NeedConfirm {
-                            message: "SMART 디스크 진단을 위해 'smartmontools' 패키지를 설치하시겠습니까?".to_string(),
+                            message: tr(
+                                "Install 'smartmontools' package for SMART disk diagnostics?",
+                                "SMART 디스크 진단을 위해 'smartmontools' 패키지를 설치하시겠습니까?",
+                            )
+                            .to_string(),
                             kind: DialogKind::HwSmartInstall,
                         };
                     }
-                    return PendingAction::Status("smartctl이 설치되어 있지 않습니다 (brew install smartmontools).".to_string());
+                    return PendingAction::Status(
+                        tr(
+                            "smartctl is not installed (brew install smartmontools).",
+                            "smartctl이 설치되어 있지 않습니다 (brew install smartmontools).",
+                        )
+                        .to_string(),
+                    );
                 }
                 let disk_dev = target
                     .filter(|t| t.kind == "DISK")
@@ -322,12 +341,16 @@ impl HardwareTab {
             }
             TabNavKey::Char('p') | TabNavKey::Char('P') | TabNavKey::Char('h') | TabNavKey::Char('H') => {
                 PendingAction::ShowDetail {
-                    title: "시스템 전체 하드웨어 상세 스펙".to_string(),
+                    title: tr("System Hardware Detailed Specs", "시스템 전체 하드웨어 상세 스펙").to_string(),
                     content: build_system_hw_report(sudo),
                 }
             }
             TabNavKey::Char('c') | TabNavKey::Char('C') => PendingAction::ShowDetail {
-                title: "CPU 아키텍처, 가상화 및 하드웨어 특성 리포트".to_string(),
+                title: tr(
+                    "CPU Architecture, Virtualization & Hardware Features",
+                    "CPU 아키텍처, 가상화 및 하드웨어 특성 리포트",
+                )
+                .to_string(),
                 content: build_cpu_detail_report(),
             },
             TabNavKey::Char('m') if !is_macos() => {
@@ -336,7 +359,11 @@ impl HardwareTab {
                     .map(|t| format!("{}1", t.key_val))
                     .unwrap_or_else(|| "/dev/sdb1".to_string());
                 PendingAction::NeedInput {
-                    title: "마운트 또는 언마운트할 파티션 경로 입력 (예: /dev/sdc1)".to_string(),
+                    title: tr(
+                        "Enter partition path to mount/unmount (e.g. /dev/sdc1)",
+                        "마운트 또는 언마운트할 파티션 경로 입력 (예: /dev/sdc1)",
+                    )
+                    .to_string(),
                     initial: init,
                     kind: DialogKind::HwMountPartInput,
                 }
@@ -477,10 +504,17 @@ impl HardwareTab {
 
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.load(true);
-        let mut out = vec![format!(
-            "━━ [0] 물리 디스크 & USB 디바이스 (디스크 {}개 / USB {}개) ━━",
-            self.disk_cnt, self.usb_cnt
-        )];
+        let mut out = vec![if is_ko() {
+            format!(
+                "━━ [0] 물리 디스크 & USB 디바이스 (디스크 {}개 / USB {}개) ━━",
+                self.disk_cnt, self.usb_cnt
+            )
+        } else {
+            format!(
+                "━━ [0] Physical Disks & USB Devices ({} Disks / {} USB) ━━",
+                self.disk_cnt, self.usb_cnt
+            )
+        }];
         for item in &self.items {
             out.push(format!(
                 "  • {:<14} {:<16} {:<10} {:<22} {} ({})",
@@ -498,23 +532,29 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
             "system_profiler",
             &["SPHardwareDataType", "SPMemoryDataType", "SPStorageDataType"],
         )
-        .unwrap_or_else(|| "system_profiler 출력 실패".to_string());
+        .unwrap_or_else(|| tr("system_profiler output failed", "system_profiler 출력 실패").to_string());
     }
 
     let mut s = String::new();
-    s.push_str("━━ 시스템 전체 하드웨어 상세 스펙 (메인보드 / BIOS / 메모리 / PCIe) ━━\n\n");
-    s.push_str("[1. 시스템 / 메인보드 / BIOS 정보]\n");
+    s.push_str(tr(
+        "━━ System Hardware Detailed Specs (Board / BIOS / Memory / PCIe) ━━\n\n",
+        "━━ 시스템 전체 하드웨어 상세 스펙 (메인보드 / BIOS / 메모리 / PCIe) ━━\n\n",
+    ));
+    s.push_str(tr(
+        "[1. System / Motherboard / BIOS Info]\n",
+        "[1. 시스템 / 메인보드 / BIOS 정보]\n",
+    ));
     let read_dmi = |name: &str| {
         std::fs::read_to_string(format!("/sys/devices/virtual/dmi/id/{}", name))
             .map(|v| v.trim().to_string())
             .unwrap_or_else(|_| "-".to_string())
     };
-    s.push_str(&format!("  • 시스템 모델 : {} {}\n", read_dmi("sys_vendor"), read_dmi("product_name")));
-    s.push_str(&format!("  • 메인보드    : {} {}\n", read_dmi("board_vendor"), read_dmi("board_name")));
+    s.push_str(&format!("  • {}: {} {}\n", tr("System Model", "시스템 모델"), read_dmi("sys_vendor"), read_dmi("product_name")));
+    s.push_str(&format!("  • {}: {} {}\n", tr("Motherboard", "메인보드   "), read_dmi("board_vendor"), read_dmi("board_name")));
     let boot_mode = if std::path::Path::new("/sys/firmware/efi").exists() { "UEFI" } else { "Legacy BIOS" };
     s.push_str(&format!("  • BIOS/UEFI   : {} ({}) │ {}\n", read_dmi("bios_version"), read_dmi("bios_date"), boot_mode));
 
-    s.push_str("\n[2. 메모리 정보]\n");
+    s.push_str(tr("\n[2. Memory Info]\n", "\n[2. 메모리 정보]\n"));
     if sudo.has_access() && command_exists("dmidecode") {
         if let Ok(out) = sudo.run_privileged("dmidecode", &["-t", "memory"]) {
             for line in String::from_utf8_lossy(&out.stdout).lines().take(50) {
@@ -525,7 +565,7 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
         s.push_str(&mem);
     }
 
-    s.push_str("\n[3. PCIe 장치 (lspci)]\n");
+    s.push_str(tr("\n[3. PCIe Devices (lspci)]\n", "\n[3. PCIe 장치 (lspci)]\n"));
     if let Some(pci) = run_shell("lspci 2>/dev/null | head -n 25 | sed 's/^/  /'") {
         s.push_str(&pci);
     }

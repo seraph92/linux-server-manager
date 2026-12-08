@@ -136,33 +136,62 @@ impl DockerTab {
         match key {
             TabNavKey::Char('R') | TabNavKey::Char('r') if self.state != DockerState::Ok => {
                 self.loaded = false;
-                PendingAction::Status("도커 상태를 새로고침했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Refreshed Docker status.", "도커 상태를 새로고침했습니다.").to_string(),
+                )
             }
             TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status("도커 컨테이너 목록을 새로고침했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Refreshed Docker container list.", "도커 컨테이너 목록을 새로고침했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('D') => PendingAction::NeedConfirm {
                 message: if is_macos() {
-                    "Docker Desktop / Colima를 실행하시겠습니까?".to_string()
+                    tr(
+                        "Launch Docker Desktop / Colima?",
+                        "Docker Desktop / Colima를 실행하시겠습니까?",
+                    )
+                    .to_string()
                 } else {
-                    "docker.service 데몬을 시작(start)하시겠습니까?".to_string()
+                    tr(
+                        "Start docker.service daemon?",
+                        "docker.service 데몬을 시작(start)하시겠습니까?",
+                    )
+                    .to_string()
                 },
                 kind: DialogKind::DockerStartDaemon,
             },
             TabNavKey::Char('S') => PendingAction::NeedSudoThen(Box::new(PendingAction::Status(
-                "관리자 권한이 확인되었습니다. 도커 목록을 갱신합니다.".to_string(),
+                tr(
+                    "Sudo privileges verified. Refreshing Docker list.",
+                    "관리자 권한이 확인되었습니다. 도커 목록을 갱신합니다.",
+                )
+                .to_string(),
             ))),
             TabNavKey::Char('s') => target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                message: format!("컨테이너 '{}'을(를) 시작(start)하시겠습니까?", t),
+                message: if is_ko() {
+                    format!("컨테이너 '{}'을(를) 시작(start)하시겠습니까?", t)
+                } else {
+                    format!("Start container '{}'?", t)
+                },
                 kind: DialogKind::DockerStart(t),
             }),
             TabNavKey::Char('x') => target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                message: format!("컨테이너 '{}'을(를) 중지(stop)하시겠습니까?", t),
+                message: if is_ko() {
+                    format!("컨테이너 '{}'을(를) 중지(stop)하시겠습니까?", t)
+                } else {
+                    format!("Stop container '{}'?", t)
+                },
                 kind: DialogKind::DockerStop(t),
             }),
             TabNavKey::Char('r') => target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                message: format!("컨테이너 '{}'을(를) 재시작(restart)하시겠습니까?", t),
+                message: if is_ko() {
+                    format!("컨테이너 '{}'을(를) 재시작(restart)하시겠습니까?", t)
+                } else {
+                    format!("Restart container '{}'?", t)
+                },
                 kind: DialogKind::DockerRestart(t),
             }),
             TabNavKey::Char('l') => target.map_or(PendingAction::None, |t| {
@@ -208,7 +237,11 @@ impl DockerTab {
                 }
             }
             TabNavKey::Char('P') => PendingAction::NeedConfirm {
-                message: "사용하지 않는 중지된 컨테이너/네트워크/이미지를 정리(docker system prune)하시겠습니까?".to_string(),
+                message: tr(
+                    "Prune unused stopped containers, networks, and images (docker system prune)?",
+                    "사용하지 않는 중지된 컨테이너/네트워크/이미지를 정리(docker system prune)하시겠습니까?",
+                )
+                .to_string(),
                 kind: DialogKind::DockerPrune,
             },
             _ => PendingAction::None,
@@ -334,7 +367,11 @@ impl DockerTab {
 
     pub fn snapshot_lines(&mut self, sudo: &mut SudoManager) -> Vec<String> {
         self.load(sudo, true);
-        let mut out = vec![format!("━━ [5] 도커 현황 ({:?}) ━━", self.state)];
+        let mut out = vec![format!(
+            "{} ({:?}) ━━",
+            tr("━━ [5] Docker Status", "━━ [5] 도커 현황"),
+            self.state
+        )];
         for c in &self.items {
             out.push(format!("  • {} ({}) [{}] {}", c.name, c.image, c.status, c.ports));
         }

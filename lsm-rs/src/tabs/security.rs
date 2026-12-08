@@ -62,33 +62,60 @@ impl SecurityTab {
             // 1. SIP
             let sip = run_cmd("csrutil", &["status"]).unwrap_or_default();
             if contains_ci(&sip, "enabled") {
-                self.push(FindingLevel::Ok, "SIP (System Integrity Protection) 활성화됨", 0);
-            } else {
                 self.push(
-                    FindingLevel::Crit,
-                    &format!("SIP (System Integrity Protection) 비활성화됨: {}", sip.trim()),
-                    25,
+                    FindingLevel::Ok,
+                    tr(
+                        "SIP (System Integrity Protection) Enabled",
+                        "SIP (System Integrity Protection) 활성화됨",
+                    ),
+                    0,
                 );
+            } else {
+                let msg = if is_ko() {
+                    format!("SIP (System Integrity Protection) 비활성화됨: {}", sip.trim())
+                } else {
+                    format!("SIP (System Integrity Protection) Disabled: {}", sip.trim())
+                };
+                self.push(FindingLevel::Crit, &msg, 25);
             }
 
             // 2. FileVault
             let fv = run_cmd("fdesetup", &["status"]).unwrap_or_default();
             if contains_ci(&fv, "On") {
-                self.push(FindingLevel::Ok, "FileVault 디스크 전체 암호화 활성화됨", 0);
-            } else {
                 self.push(
-                    FindingLevel::Warn,
-                    &format!("FileVault 디스크 암호화가 꺼져 있습니다 ({})", fv.trim()),
-                    20,
+                    FindingLevel::Ok,
+                    tr(
+                        "FileVault Full Disk Encryption Enabled",
+                        "FileVault 디스크 전체 암호화 활성화됨",
+                    ),
+                    0,
                 );
+            } else {
+                let msg = if is_ko() {
+                    format!("FileVault 디스크 암호화가 꺼져 있습니다 ({})", fv.trim())
+                } else {
+                    format!("FileVault Disk Encryption is OFF ({})", fv.trim())
+                };
+                self.push(FindingLevel::Warn, &msg, 20);
             }
 
             // 3. Gatekeeper
             let gk = run_cmd("spctl", &["--status"]).unwrap_or_default();
             if contains_ci(&gk, "enabled") {
-                self.push(FindingLevel::Ok, "Gatekeeper 앱 실행 보안 검사 활성화됨", 0);
+                self.push(
+                    FindingLevel::Ok,
+                    tr(
+                        "Gatekeeper App Execution Security Enabled",
+                        "Gatekeeper 앱 실행 보안 검사 활성화됨",
+                    ),
+                    0,
+                );
             } else {
-                self.push(FindingLevel::Warn, "Gatekeeper가 비활성화되어 있습니다", 15);
+                self.push(
+                    FindingLevel::Warn,
+                    tr("Gatekeeper is disabled", "Gatekeeper가 비활성화되어 있습니다"),
+                    15,
+                );
             }
 
             // 4. App Firewall
@@ -98,28 +125,54 @@ impl SecurityTab {
             )
             .unwrap_or_default();
             if contains_ci(&fw, "enabled") {
-                self.push(FindingLevel::Ok, "macOS 응용 프로그램 방화벽 활성화됨", 0);
+                self.push(
+                    FindingLevel::Ok,
+                    tr(
+                        "macOS Application Firewall Enabled",
+                        "macOS 응용 프로그램 방화벽 활성화됨",
+                    ),
+                    0,
+                );
             } else {
-                self.push(FindingLevel::Warn, "macOS 응용 프로그램 방화벽이 비활성 상태입니다", 15);
+                self.push(
+                    FindingLevel::Warn,
+                    tr(
+                        "macOS Application Firewall is disabled",
+                        "macOS 응용 프로그램 방화벽이 비활성 상태입니다",
+                    ),
+                    15,
+                );
             }
 
             // 5. Admin Group
             let admins = run_shell("dscl . -read /Groups/admin GroupMembership 2>/dev/null | sed 's/^GroupMembership: //'")
                 .unwrap_or_default();
-            self.push(
-                FindingLevel::Info,
-                &format!("macOS 관리자(admin) 그룹 계정: {}", admins.trim()),
-                0,
-            );
+            let admin_msg = if is_ko() {
+                format!("macOS 관리자(admin) 그룹 계정: {}", admins.trim())
+            } else {
+                format!("macOS admin group members: {}", admins.trim())
+            };
+            self.push(FindingLevel::Info, &admin_msg, 0);
 
             // 6. SSH
             let ssh_on = run_cmd("launchctl", &["list", "com.openssh.sshd"])
                 .map(|s| !s.trim().is_empty())
                 .unwrap_or(false);
             if ssh_on {
-                self.push(FindingLevel::Info, "원격 로그인(SSH) 데몬이 활성화되어 있습니다", 0);
+                self.push(
+                    FindingLevel::Info,
+                    tr(
+                        "Remote Login (SSH) daemon is enabled",
+                        "원격 로그인(SSH) 데몬이 활성화되어 있습니다",
+                    ),
+                    0,
+                );
             } else {
-                self.push(FindingLevel::Ok, "원격 로그인(SSH) 데몬 비활성 상태", 0);
+                self.push(
+                    FindingLevel::Ok,
+                    tr("Remote Login (SSH) daemon is disabled", "원격 로그인(SSH) 데몬 비활성 상태"),
+                    0,
+                );
             }
         } else {
             // Linux 보안 점검
@@ -136,22 +189,31 @@ impl SecurityTab {
                 })
                 .collect();
             if uid0 == vec!["root"] {
-                self.push(FindingLevel::Ok, "UID 0 슈퍼유저 계정 점검: 오직 'root'만 존재", 0);
-            } else {
                 self.push(
-                    FindingLevel::Crit,
-                    &format!("UID 0 슈퍼유저 계정 점검: root 외 계정 발견 ({})", uid0.join(" ")),
-                    25,
+                    FindingLevel::Ok,
+                    tr(
+                        "UID 0 superuser check: only 'root' exists",
+                        "UID 0 슈퍼유저 계정 점검: 오직 'root'만 존재",
+                    ),
+                    0,
                 );
+            } else {
+                let msg = if is_ko() {
+                    format!("UID 0 슈퍼유저 계정 점검: root 외 계정 발견 ({})", uid0.join(" "))
+                } else {
+                    format!("UID 0 superuser check: non-root accounts found ({})", uid0.join(" "))
+                };
+                self.push(FindingLevel::Crit, &msg, 25);
             }
 
             let sudoers = run_shell("awk -F: '/^(sudo|wheel):/{print $4}' /etc/group 2>/dev/null | tr '\\n' ' '")
                 .unwrap_or_default();
-            self.push(
-                FindingLevel::Info,
-                &format!("관리자(sudo/wheel) 그룹 소속 계정: {}", sudoers.trim()),
-                0,
-            );
+            let sudo_msg = if is_ko() {
+                format!("관리자(sudo/wheel) 그룹 소속 계정: {}", sudoers.trim())
+            } else {
+                format!("Admin (sudo/wheel) group members: {}", sudoers.trim())
+            };
+            self.push(FindingLevel::Info, &sudo_msg, 0);
 
             if let Ok(sshd) = std::fs::read_to_string("/etc/ssh/sshd_config") {
                 let root_login = find_sshd_opt(&sshd, "PermitRootLogin");
@@ -159,24 +221,57 @@ impl SecurityTab {
                 let empty_pass = find_sshd_opt(&sshd, "PermitEmptyPasswords");
 
                 if matches!(root_login.as_deref(), Some("no") | Some("prohibit-password")) {
-                    self.push(FindingLevel::Ok, "SSH Root 직접 패스워드 로그인 제한됨", 0);
+                    self.push(
+                        FindingLevel::Ok,
+                        tr(
+                            "SSH Root direct password login restricted",
+                            "SSH Root 직접 패스워드 로그인 제한됨",
+                        ),
+                        0,
+                    );
                 } else {
-                    self.push(FindingLevel::Warn, "SSH Root 로그인 설정 확인 필요", 15);
+                    self.push(
+                        FindingLevel::Warn,
+                        tr("SSH Root login setting needs review", "SSH Root 로그인 설정 확인 필요"),
+                        15,
+                    );
                 }
                 if pass_auth.as_deref() == Some("no") {
-                    self.push(FindingLevel::Ok, "SSH 패스워드 인증 비활성화됨 (키 기반 전용)", 0);
+                    self.push(
+                        FindingLevel::Ok,
+                        tr(
+                            "SSH password authentication disabled (key-only)",
+                            "SSH 패스워드 인증 비활성화됨 (키 기반 전용)",
+                        ),
+                        0,
+                    );
                 } else {
-                    self.push(FindingLevel::Warn, "SSH 패스워드 인증이 허용되어 있습니다", 10);
+                    self.push(
+                        FindingLevel::Warn,
+                        tr("SSH password authentication is allowed", "SSH 패스워드 인증이 허용되어 있습니다"),
+                        10,
+                    );
                 }
                 if empty_pass.as_deref() == Some("yes") {
-                    self.push(FindingLevel::Crit, "SSH 빈 패스워드 로그인이 허용됨", 25);
+                    self.push(
+                        FindingLevel::Crit,
+                        tr("SSH empty password login allowed", "SSH 빈 패스워드 로그인이 허용됨"),
+                        25,
+                    );
                 } else {
-                    self.push(FindingLevel::Ok, "SSH 빈 패스워드 로그인 차단됨", 0);
+                    self.push(
+                        FindingLevel::Ok,
+                        tr("SSH empty password login blocked", "SSH 빈 패스워드 로그인 차단됨"),
+                        0,
+                    );
                 }
             } else {
                 self.push(
                     FindingLevel::Info,
-                    "SSH 데몬 설정 파일(/etc/ssh/sshd_config) 미설치 또는 읽기 권한 없음",
+                    tr(
+                        "SSH config (/etc/ssh/sshd_config) not found or unreadable",
+                        "SSH 데몬 설정 파일(/etc/ssh/sshd_config) 미설치 또는 읽기 권한 없음",
+                    ),
                     0,
                 );
             }
@@ -185,17 +280,49 @@ impl SecurityTab {
             if let Ok(meta) = std::fs::metadata("/etc/passwd") {
                 let mode = meta.permissions().mode() & 0o777;
                 if mode <= 0o644 {
-                    self.push(FindingLevel::Ok, &format!("/etc/passwd 파일 권한 안전 ({:o})", mode), 0);
+                    self.push(
+                        FindingLevel::Ok,
+                        &format!(
+                            "{} ({:o})",
+                            tr("/etc/passwd permissions secure", "/etc/passwd 파일 권한 안전"),
+                            mode
+                        ),
+                        0,
+                    );
                 } else {
-                    self.push(FindingLevel::Crit, &format!("/etc/passwd 파일 권한 과다 ({:o})", mode), 15);
+                    self.push(
+                        FindingLevel::Crit,
+                        &format!(
+                            "{} ({:o})",
+                            tr("/etc/passwd permissions too open", "/etc/passwd 파일 권한 과다"),
+                            mode
+                        ),
+                        15,
+                    );
                 }
             }
             if let Ok(meta) = std::fs::metadata("/etc/shadow") {
                 let mode = meta.permissions().mode() & 0o777;
                 if mode <= 0o640 {
-                    self.push(FindingLevel::Ok, &format!("/etc/shadow 파일 권한 안전 ({:o})", mode), 0);
+                    self.push(
+                        FindingLevel::Ok,
+                        &format!(
+                            "{} ({:o})",
+                            tr("/etc/shadow permissions secure", "/etc/shadow 파일 권한 안전"),
+                            mode
+                        ),
+                        0,
+                    );
                 } else {
-                    self.push(FindingLevel::Crit, &format!("/etc/shadow 파일 권한 과다 ({:o})", mode), 20);
+                    self.push(
+                        FindingLevel::Crit,
+                        &format!(
+                            "{} ({:o})",
+                            tr("/etc/shadow permissions too open", "/etc/shadow 파일 권한 과다"),
+                            mode
+                        ),
+                        20,
+                    );
                 }
             }
 
@@ -203,9 +330,23 @@ impl SecurityTab {
                 .map(|s| s.trim() == "ok")
                 .unwrap_or(false);
             if fw_on {
-                self.push(FindingLevel::Ok, "호스트 방화벽 서비스(ufw/firewalld) 실행 중", 0);
+                self.push(
+                    FindingLevel::Ok,
+                    tr(
+                        "Host firewall service (ufw/firewalld) active",
+                        "호스트 방화벽 서비스(ufw/firewalld) 실행 중",
+                    ),
+                    0,
+                );
             } else {
-                self.push(FindingLevel::Warn, "호스트 방화벽 서비스(ufw/firewalld) 비활성 상태", 15);
+                self.push(
+                    FindingLevel::Warn,
+                    tr(
+                        "Host firewall service (ufw/firewalld) inactive",
+                        "호스트 방화벽 서비스(ufw/firewalld) 비활성 상태",
+                    ),
+                    15,
+                );
             }
 
             let fail_cnt: usize = run_shell(
@@ -214,11 +355,28 @@ impl SecurityTab {
             .and_then(|s| s.trim().parse().ok())
             .unwrap_or(0);
             if fail_cnt == 0 {
-                self.push(FindingLevel::Ok, "최근 24시간 내 SSH 로그인 실패 없음 (0건)", 0);
+                self.push(
+                    FindingLevel::Ok,
+                    tr(
+                        "No failed SSH logins in last 24h (0)",
+                        "최근 24시간 내 SSH 로그인 실패 없음 (0건)",
+                    ),
+                    0,
+                );
             } else if fail_cnt < 20 {
-                self.push(FindingLevel::Warn, &format!("최근 24시간 내 SSH 로그인 실패 {}건 감지", fail_cnt), 0);
+                let msg = if is_ko() {
+                    format!("최근 24시간 내 SSH 로그인 실패 {}건 감지", fail_cnt)
+                } else {
+                    format!("Detected {} failed SSH logins in last 24h", fail_cnt)
+                };
+                self.push(FindingLevel::Warn, &msg, 0);
             } else {
-                self.push(FindingLevel::Crit, &format!("최근 24시간 내 다수 SSH 로그인 실패({}건) 감지!", fail_cnt), 10);
+                let msg = if is_ko() {
+                    format!("최근 24시간 내 다수 SSH 로그인 실패({}건) 감지!", fail_cnt)
+                } else {
+                    format!("High number of failed SSH logins ({}) in last 24h!", fail_cnt)
+                };
+                self.push(FindingLevel::Crit, &msg, 10);
             }
         }
 
@@ -241,13 +399,23 @@ impl SecurityTab {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
                 self.run_checks(true);
-                PendingAction::Status("보안 감사 점검을 다시 수행했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Re-ran security audit checks.", "보안 감사 점검을 다시 수행했습니다.")
+                        .to_string(),
+                )
             }
             TabNavKey::Char('u') => {
                 let script = if is_macos() {
-                    "echo '=== [최근 로그인 이력 (last -15)] ==='; last -15 2>/dev/null".to_string()
+                    format!(
+                        "echo '=== {} ==='; last -15 2>/dev/null",
+                        tr("[Recent Logins (last -15)]", "[최근 로그인 이력 (last -15)]")
+                    )
                 } else {
-                    "echo '=== [최근 로그인 성공 (last -n 15)] ==='; last -n 15 2>/dev/null; echo ''; echo '=== [최근 인증 실패 로그] ==='; journalctl -t sshd -t sudo --no-pager -n 30 2>/dev/null | grep -iE 'fail|invalid|error|sudo' || tail -n 25 /var/log/auth.log 2>/dev/null".to_string()
+                    format!(
+                        "echo '=== {} ==='; last -n 15 2>/dev/null; echo ''; echo '=== {} ==='; journalctl -t sshd -t sudo --no-pager -n 30 2>/dev/null | grep -iE 'fail|invalid|error|sudo' || tail -n 25 /var/log/auth.log 2>/dev/null",
+                        tr("[Recent Successful Logins (last -n 15)]", "[최근 로그인 성공 (last -n 15)]"),
+                        tr("[Recent Auth Failures]", "[최근 인증 실패 로그]")
+                    )
                 };
                 PendingAction::RunExternal {
                     script,
@@ -258,9 +426,16 @@ impl SecurityTab {
             }
             TabNavKey::Char('f') => {
                 let script = if is_macos() {
-                    "echo '=== [주요 SUID 바이너리 (/usr/bin, /usr/sbin)] ==='; find /usr/bin /usr/sbin -perm -4000 2>/dev/null | head -n 25".to_string()
+                    format!(
+                        "echo '=== {} ==='; find /usr/bin /usr/sbin -perm -4000 2>/dev/null | head -n 25",
+                        tr("[Key SUID Binaries (/usr/bin, /usr/sbin)]", "[주요 SUID 바이너리 (/usr/bin, /usr/sbin)]")
+                    )
                 } else {
-                    "echo '=== [1. /etc 내 World-Writable 파일] ==='; find /etc -maxdepth 2 -perm -0002 -type f 2>/dev/null || echo '없음'; echo ''; echo '=== [2. SUID root 바이너리] ==='; find /usr/bin /usr/sbin -perm -4000 -user root 2>/dev/null | head -n 25".to_string()
+                    format!(
+                        "echo '=== {} ==='; find /etc -maxdepth 2 -perm -0002 -type f 2>/dev/null || echo 'None'; echo ''; echo '=== {} ==='; find /usr/bin /usr/sbin -perm -4000 -user root 2>/dev/null | head -n 25",
+                        tr("[1. World-Writable Files in /etc]", "[1. /etc 내 World-Writable 파일]"),
+                        tr("[2. SUID root Binaries]", "[2. SUID root 바이너리]")
+                    )
                 };
                 PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                     script,
@@ -273,22 +448,43 @@ impl SecurityTab {
                 self.run_checks(false);
                 let ts = chrono::Local::now().format("%Y%m%d-%H%M%S");
                 let fname = format!("security-report-{}.txt", ts);
-                let mut body = format!(
-                    "====================================================\n\
-                     LSM/MSM 보안 감사 리포트\n\
-                     호스트: {} | 생성일시: {}\n\
-                     종합 보안 점수: {} / 100\n\
-                     ====================================================\n\n",
-                    hostname(),
-                    chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-                    self.score
-                );
+                let mut body = if is_ko() {
+                    format!(
+                        "====================================================\n\
+                         LSM/MSM 보안 감사 리포트\n\
+                         호스트: {} | 생성일시: {}\n\
+                         종합 보안 점수: {} / 100\n\
+                         ====================================================\n\n",
+                        hostname(),
+                        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                        self.score
+                    )
+                } else {
+                    format!(
+                        "====================================================\n\
+                         LSM/MSM Security Audit Report\n\
+                         Host: {} | Generated: {}\n\
+                         Overall Security Score: {} / 100\n\
+                         ====================================================\n\n",
+                        hostname(),
+                        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+                        self.score
+                    )
+                };
                 for item in &self.findings {
                     body.push_str(&format!("• {} {}\n", badge_text(item.level), item.message));
                 }
                 match std::fs::write(&fname, body) {
-                    Ok(_) => PendingAction::Status(format!("보안 점검 리포트가 저장되었습니다: {}", fname)),
-                    Err(e) => PendingAction::Status(format!("리포트 저장 실패: {}", e)),
+                    Ok(_) => PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Security report saved", "보안 점검 리포트가 저장되었습니다"),
+                        fname
+                    )),
+                    Err(e) => PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Failed to save report", "리포트 저장 실패"),
+                        e
+                    )),
                 }
             }
             _ => PendingAction::None,
@@ -385,7 +581,11 @@ impl SecurityTab {
 
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.run_checks(true);
-        let mut out = vec![format!("━━ [7] 시스템 보안 감사 (종합 점수: {}/100) ━━", self.score)];
+        let mut out = vec![if is_ko() {
+            format!("━━ [7] 시스템 보안 감사 (종합 점수: {}/100) ━━", self.score)
+        } else {
+            format!("━━ [7] Security Audit (Overall Score: {}/100) ━━", self.score)
+        }];
         for item in &self.findings {
             out.push(format!("  • {} {}", badge_text(item.level), item.message));
         }
@@ -395,10 +595,10 @@ impl SecurityTab {
 
 fn badge_text(lvl: FindingLevel) -> &'static str {
     match lvl {
-        FindingLevel::Ok => "[양호]",
-        FindingLevel::Warn => "[주의]",
-        FindingLevel::Crit => "[취약]",
-        FindingLevel::Info => "[정보]",
+        FindingLevel::Ok => tr("[OK]", "[양호]"),
+        FindingLevel::Warn => tr("[WARN]", "[주의]"),
+        FindingLevel::Crit => tr("[CRIT]", "[취약]"),
+        FindingLevel::Info => tr("[INFO]", "[정보]"),
     }
 }
 

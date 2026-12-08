@@ -158,6 +158,21 @@ impl App {
         }
     }
 
+    pub fn invalidate_all_tabs(&mut self) {
+        self.overview.gpus.clear();
+        self.overview.net_ifaces.clear();
+        self.overview.refresh();
+        self.services.loaded = false;
+        self.logs.loaded = false;
+        self.network.loaded = false;
+        self.docker.loaded = false;
+        self.packages.loaded = false;
+        self.security.loaded = false;
+        self.storage.invalidate();
+        self.scheduler.loaded = false;
+        self.hardware.loaded = false;
+    }
+
     pub fn switch_tab(&mut self, tab: Tab) {
         if self.active_tab != tab {
             self.active_tab = tab;
@@ -252,7 +267,11 @@ impl App {
             }
             KeyCode::Char('A') => {
                 if self.sudo.has_access() {
-                    self.status_msg = "이미 관리자(sudo) 권한이 인증되어 있습니다.".to_string();
+                    self.status_msg = tr(
+                        "Administrator (sudo) privilege is already authenticated.",
+                        "이미 관리자(sudo) 권한이 인증되어 있습니다.",
+                    )
+                    .to_string();
                 } else {
                     self.open_password_modal(1, None);
                 }
@@ -532,10 +551,17 @@ impl App {
     fn open_password_modal(&mut self, attempts: u8, on_success: Option<PendingAction>) {
         let user = current_user();
         self.modal = Some(Modal::Password {
-            prompt: format!(
-                "[sudo] {} 계정의 관리자 비밀번호 입력 (시도 {}/3, 취소: ESC):",
-                user, attempts
-            ),
+            prompt: if is_ko() {
+                format!(
+                    "[sudo] {} 계정의 관리자 비밀번호 입력 (시도 {}/3, 취소: ESC):",
+                    user, attempts
+                )
+            } else {
+                format!(
+                    "[sudo] Enter password for {} (attempt {}/3, ESC to cancel):",
+                    user, attempts
+                )
+            },
             input: String::new(),
             attempts,
             on_success,
@@ -604,7 +630,11 @@ impl App {
             }
             PendingAction::OpenAppUninstaller => {
                 if !is_macos() {
-                    self.status_msg = "앱 완전 삭제기는 macOS(.app 번들) 전용 기능입니다.".to_string();
+                    self.status_msg = tr(
+                        "Smart App Uninstaller is only available on macOS (.app bundles).",
+                        "앱 완전 삭제기는 macOS(.app 번들) 전용 기능입니다.",
+                    )
+                    .to_string();
                 } else {
                     self.open_app_uninstaller();
                 }
@@ -678,20 +708,36 @@ impl App {
                 prompt,
             } => match key.code {
                 KeyCode::Esc => {
-                    self.status_msg = "관리자(sudo) 비밀번호 입력이 취소되었습니다.".to_string();
+                    self.status_msg = tr(
+                        "Administrator (sudo) password entry cancelled.",
+                        "관리자(sudo) 비밀번호 입력이 취소되었습니다.",
+                    )
+                    .to_string();
                 }
                 KeyCode::Enter => {
                     if self.sudo.verify_and_store(&input) {
-                        self.status_msg = "관리자(sudo) 권한 인증이 완료되었습니다.".to_string();
+                        self.status_msg = tr(
+                            "Administrator (sudo) authentication complete.",
+                            "관리자(sudo) 권한 인증이 완료되었습니다.",
+                        )
+                        .to_string();
                         self.invalidate_active_tab();
                         if let Some(next) = on_success {
                             self.apply_action(next, terminal);
                         }
                     } else if attempts < 3 {
-                        self.status_msg = "비밀번호가 올바르지 않습니다. 다시 시도해 주세요.".to_string();
+                        self.status_msg = tr(
+                            "Incorrect password. Please try again.",
+                            "비밀번호가 올바르지 않습니다. 다시 시도해 주세요.",
+                        )
+                        .to_string();
                         self.open_password_modal(attempts + 1, on_success);
                     } else {
-                        self.status_msg = "관리자(sudo) 인증에 3회 실패하여 작업이 취소되었습니다.".to_string();
+                        self.status_msg = tr(
+                            "Administrator (sudo) authentication failed 3 times; cancelled.",
+                            "관리자(sudo) 인증에 3회 실패하여 작업이 취소되었습니다.",
+                        )
+                        .to_string();
                     }
                 }
                 KeyCode::Backspace => {
@@ -727,7 +773,7 @@ impl App {
                 kind,
             } => match key.code {
                 KeyCode::Esc => {
-                    self.status_msg = "입력이 취소되었습니다.".to_string();
+                    self.status_msg = tr("Input cancelled.", "입력이 취소되었습니다.").to_string();
                 }
                 KeyCode::Enter => {
                     let act = self.complete_input_dialog(kind, value);
@@ -751,7 +797,7 @@ impl App {
                     self.apply_action(act, terminal);
                 }
                 KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                    self.status_msg = "작업이 취소되었습니다.".to_string();
+                    self.status_msg = tr("Action cancelled.", "작업이 취소되었습니다.").to_string();
                 }
                 _ => {
                     self.modal = Some(Modal::Confirm { message, kind });
@@ -886,7 +932,7 @@ impl App {
                     let lang = if selected == 1 { Lang::Ko } else { Lang::En };
                     set_current_lang(lang);
                     let _ = save_lang_to_config(lang);
-                    self.invalidate_active_tab();
+                    self.invalidate_all_tabs();
                     self.status_msg = if lang == Lang::Ko {
                         "언어가 한국어로 변경 및 저장되었습니다.".to_string()
                     } else {
@@ -898,7 +944,7 @@ impl App {
                     let lang = if selected == 1 { Lang::Ko } else { Lang::En };
                     set_current_lang(lang);
                     let _ = save_lang_to_config(lang);
-                    self.invalidate_active_tab();
+                    self.invalidate_all_tabs();
                     self.status_msg = if lang == Lang::Ko {
                         "언어가 한국어로 변경 및 저장되었습니다.".to_string()
                     } else {
@@ -920,7 +966,7 @@ impl App {
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => {
                             self.cleanup_rx = None;
-                            self.status_msg = "용량 확보 스캔을 취소했습니다.".to_string();
+                            self.status_msg = tr("Cleanup scan cancelled.", "용량 확보 스캔을 취소했습니다.").to_string();
                         }
                         _ => {
                             self.modal = Some(Modal::CleanupWizard {
@@ -973,7 +1019,7 @@ impl App {
 
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        self.status_msg = "용량 확보 마법사를 닫았습니다.".to_string();
+                        self.status_msg = tr("Closed Cleanup Wizard.", "용량 확보 마법사를 닫았습니다.").to_string();
                     }
                     KeyCode::Up | KeyCode::Char('k') => {
                         cursor = cursor.saturating_sub(1);
@@ -1012,7 +1058,11 @@ impl App {
                     KeyCode::Char('d') | KeyCode::Char('i') => {
                         let pv = items.get(cursor).map(|it| {
                             let lines = if it.preview_lines.is_empty() {
-                                vec![" (미리보기할 세부 파일/폴더가 없거나 용량이 0 B입니다)".to_string()]
+                                vec![tr(
+                                    " (No files/folders to preview or size is 0 B)",
+                                    " (미리보기할 세부 파일/폴더가 없거나 용량이 0 B입니다)",
+                                )
+                                .to_string()]
                             } else {
                                 it.preview_lines.clone()
                             };
@@ -1046,7 +1096,11 @@ impl App {
                     KeyCode::Enter => {
                         let sel_cnt = items.iter().filter(|i| i.selected).count();
                         if sel_cnt == 0 {
-                            self.status_msg = "선택된 정리 항목이 없습니다. [Space]로 항목을 선택하세요.".to_string();
+                            self.status_msg = tr(
+                                "No cleanup items selected. Press [Space] to select.",
+                                "선택된 정리 항목이 없습니다. [Space]로 항목을 선택하세요.",
+                            )
+                            .to_string();
                             self.modal = Some(Modal::CleanupWizard {
                                 loading,
                                 spinner_tick,
@@ -1061,14 +1115,27 @@ impl App {
                                 .map(|i| i.size_bytes)
                                 .sum();
                             let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
-                            let sudo_note = if need_sudo { " (sudo 권한 필요)" } else { "" };
+                            let sudo_note = if need_sudo {
+                                tr(" (sudo required)", " (sudo 권한 필요)")
+                            } else {
+                                ""
+                            };
                             self.modal = Some(Modal::Confirm {
-                                message: format!(
-                                    "선택한 {}건(약 {})을 정리하시겠습니까?{}",
-                                    sel_cnt,
-                                    crate::sys::format_bytes(est),
-                                    sudo_note
-                                ),
+                                message: if is_ko() {
+                                    format!(
+                                        "선택한 {}건(약 {})을 정리하시겠습니까?{}",
+                                        sel_cnt,
+                                        crate::sys::format_bytes(est),
+                                        sudo_note
+                                    )
+                                } else {
+                                    format!(
+                                        "Clean {} selected item(s) (~{})?{}",
+                                        sel_cnt,
+                                        crate::sys::format_bytes(est),
+                                        sudo_note
+                                    )
+                                },
                                 kind: DialogKind::CleanupExecute(items),
                             });
                         }
@@ -1095,7 +1162,7 @@ impl App {
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => {
                             self.apps_rx = None;
-                            self.status_msg = "앱 목록 스캔을 취소했습니다.".to_string();
+                            self.status_msg = tr("App scan cancelled.", "앱 목록 스캔을 취소했습니다.").to_string();
                         }
                         _ => {
                             self.modal = Some(Modal::AppUninstaller {
@@ -1147,7 +1214,7 @@ impl App {
 
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        self.status_msg = "앱 완전 삭제기를 닫았습니다.".to_string();
+                        self.status_msg = tr("Closed Smart App Uninstaller.", "앱 완전 삭제기를 닫았습니다.").to_string();
                     }
                     KeyCode::Up | KeyCode::Char('k') => {
                         cursor = cursor.saturating_sub(1);
@@ -1184,12 +1251,21 @@ impl App {
                     KeyCode::Enter => {
                         if let Some(app_info) = apps.get(cursor).cloned() {
                             self.modal = Some(Modal::Confirm {
-                                message: format!(
-                                    "⚠ '{}' 앱 본체 및 연관 파일 {}개(총 {})를 완전 삭제하시겠습니까?",
-                                    app_info.name,
-                                    app_info.related_paths.len(),
-                                    crate::sys::format_bytes(app_info.total_bytes)
-                                ),
+                                message: if is_ko() {
+                                    format!(
+                                        "⚠ '{}' 앱 본체 및 연관 파일 {}개(총 {})를 완전 삭제하시겠습니까?",
+                                        app_info.name,
+                                        app_info.related_paths.len(),
+                                        crate::sys::format_bytes(app_info.total_bytes)
+                                    )
+                                } else {
+                                    format!(
+                                        "⚠ Completely uninstall '{}' and {} related file(s) (Total {})?",
+                                        app_info.name,
+                                        app_info.related_paths.len(),
+                                        crate::sys::format_bytes(app_info.total_bytes)
+                                    )
+                                },
                                 kind: DialogKind::AppUninstallExecute(app_info),
                             });
                         }
@@ -1216,7 +1292,7 @@ impl App {
                     match key.code {
                         KeyCode::Esc | KeyCode::Char('q') => {
                             self.dup_rx = None;
-                            self.status_msg = "중복 파일 스캔을 취소했습니다.".to_string();
+                            self.status_msg = tr("Duplicate scan cancelled.", "중복 파일 스캔을 취소했습니다.").to_string();
                         }
                         _ => {
                             self.modal = Some(Modal::DuplicateFinder {
@@ -1260,7 +1336,7 @@ impl App {
 
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {
-                        self.status_msg = "중복 파일 탐지기를 닫았습니다.".to_string();
+                        self.status_msg = tr("Closed Duplicate Finder.", "중복 파일 탐지기를 닫았습니다.").to_string();
                     }
                     KeyCode::Up | KeyCode::Char('k') => {
                         cursor = cursor.saturating_sub(1);
@@ -1299,7 +1375,11 @@ impl App {
                     KeyCode::Char('d') | KeyCode::Char('i') => {
                         let pv = groups.get(cursor).map(|g| {
                             (
-                                format!("중복 파일 ({})", crate::sys::format_bytes(g.file_size)),
+                                format!(
+                                    "{} ({})",
+                                    tr("Duplicate Files", "중복 파일"),
+                                    crate::sys::format_bytes(g.file_size)
+                                ),
                                 g.preview_lines(),
                                 0,
                             )
@@ -1315,7 +1395,11 @@ impl App {
                     KeyCode::Enter => {
                         let sel_cnt = groups.iter().filter(|g| g.selected).count();
                         if sel_cnt == 0 {
-                            self.status_msg = "선택된 중복 그룹이 없습니다. [Space]로 선택하세요.".to_string();
+                            self.status_msg = tr(
+                                "No duplicate groups selected. Press [Space] to select.",
+                                "선택된 중복 그룹이 없습니다. [Space]로 선택하세요.",
+                            )
+                            .to_string();
                             self.modal = Some(Modal::DuplicateFinder {
                                 loading,
                                 spinner_tick,
@@ -1330,11 +1414,19 @@ impl App {
                                 .map(|g| g.wasted_bytes())
                                 .sum();
                             self.modal = Some(Modal::Confirm {
-                                message: format!(
-                                    "선택한 {}개 그룹의 중복 사본(약 {})을 삭제하시겠습니까? (각 그룹 원본 1개 보존)",
-                                    sel_cnt,
-                                    crate::sys::format_bytes(est)
-                                ),
+                                message: if is_ko() {
+                                    format!(
+                                        "선택한 {}개 그룹의 중복 사본(약 {})을 삭제하시겠습니까? (각 그룹 원본 1개 보존)",
+                                        sel_cnt,
+                                        crate::sys::format_bytes(est)
+                                    )
+                                } else {
+                                    format!(
+                                        "Delete duplicate copies in {} group(s) (~{})? (1 original kept per group)",
+                                        sel_cnt,
+                                        crate::sys::format_bytes(est)
+                                    )
+                                },
                                 kind: DialogKind::DuplicateDeleteExecute(groups),
                             });
                         }
@@ -1361,8 +1453,9 @@ impl App {
                 self.services.cursor = 0;
                 self.services.loaded = false;
                 PendingAction::Status(format!(
-                    "필터 적용: '{}'",
-                    if trimmed.is_empty() { "전체" } else { &trimmed }
+                    "{}: '{}'",
+                    tr("Filter applied", "필터 적용"),
+                    if trimmed.is_empty() { tr("All", "전체") } else { &trimmed }
                 ))
             }
             DialogKind::LogFilter => {
@@ -1370,8 +1463,9 @@ impl App {
                 self.logs.scroll = 0;
                 self.logs.loaded = false;
                 PendingAction::Status(format!(
-                    "로그 검색 필터: '{}'",
-                    if trimmed.is_empty() { "없음" } else { &trimmed }
+                    "{}: '{}'",
+                    tr("Log filter", "로그 검색 필터"),
+                    if trimmed.is_empty() { tr("None", "없음") } else { &trimmed }
                 ))
             }
             DialogKind::LogUnit => {
@@ -1380,7 +1474,11 @@ impl App {
                     self.logs.source_idx = 3;
                     self.logs.scroll = 0;
                     self.logs.loaded = false;
-                    PendingAction::Status(format!("'{}' 로그를 조회합니다.", trimmed))
+                    PendingAction::Status(if is_ko() {
+                        format!("'{}' 로그를 조회합니다.", trimmed)
+                    } else {
+                        format!("Viewing logs for '{}'.", trimmed)
+                    })
                 } else {
                     PendingAction::None
                 }
@@ -1390,8 +1488,9 @@ impl App {
                 self.network.cursor = 0;
                 self.network.loaded = false;
                 PendingAction::Status(format!(
-                    "포트 필터 적용: '{}'",
-                    if trimmed.is_empty() { "전체" } else { &trimmed }
+                    "{}: '{}'",
+                    tr("Port filter applied", "포트 필터 적용"),
+                    if trimmed.is_empty() { tr("All", "전체") } else { &trimmed }
                 ))
             }
             DialogKind::NetFwAllow => {
@@ -1403,7 +1502,11 @@ impl App {
                     script: format!("ufw allow {}", q),
                     privileged: true,
                     reload_active_tab: true,
-                    status_after: Some(format!("UFW 허용 규칙('{}') 적용 완료.", trimmed)),
+                    status_after: Some(if is_ko() {
+                        format!("UFW 허용 규칙('{}') 적용 완료.", trimmed)
+                    } else {
+                        format!("Applied UFW allow rule ('{}').", trimmed)
+                    }),
                 }))
             }
             DialogKind::NetFwDeny => {
@@ -1415,7 +1518,11 @@ impl App {
                     script: format!("ufw deny {}", q),
                     privileged: true,
                     reload_active_tab: true,
-                    status_after: Some(format!("UFW 차단 규칙('{}') 적용 완료.", trimmed)),
+                    status_after: Some(if is_ko() {
+                        format!("UFW 차단 규칙('{}') 적용 완료.", trimmed)
+                    } else {
+                        format!("Applied UFW deny rule ('{}').", trimmed)
+                    }),
                 }))
             }
             DialogKind::PkgFilter => {
@@ -1423,8 +1530,9 @@ impl App {
                 self.packages.cursor = 0;
                 self.packages.loaded = false;
                 PendingAction::Status(format!(
-                    "패키지 검색 필터: '{}'",
-                    if trimmed.is_empty() { "전체" } else { &trimmed }
+                    "{}: '{}'",
+                    tr("Package filter", "패키지 검색 필터"),
+                    if trimmed.is_empty() { tr("All", "전체") } else { &trimmed }
                 ))
             }
             DialogKind::PkgInstall => {
@@ -1437,19 +1545,24 @@ impl App {
                 } else {
                     format!("apt install -y {}", trimmed)
                 };
+                let done_msg = if is_ko() {
+                    format!("'{}' 설치 완료.", trimmed)
+                } else {
+                    format!("Installed '{}'.", trimmed)
+                };
                 if is_brew {
                     PendingAction::RunExternal {
                         script,
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 설치 완료.", trimmed)),
+                        status_after: Some(done_msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script,
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 설치 완료.", trimmed)),
+                        status_after: Some(done_msg),
                     }))
                 }
             }
@@ -1459,19 +1572,24 @@ impl App {
                 }
                 let is_brew = matches!(self.packages.manager, crate::tabs::packages::PkgManager::Brew);
                 let q = shell_quote(&trimmed);
+                let done_msg = if is_ko() {
+                    format!("'{}' 삭제 완료.", trimmed)
+                } else {
+                    format!("Removed '{}'.", trimmed)
+                };
                 if is_brew {
                     PendingAction::RunExternal {
                         script: format!("brew uninstall {}", q),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 삭제 완료.", trimmed)),
+                        status_after: Some(done_msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("apt remove -y {}", q),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 삭제 완료.", trimmed)),
+                        status_after: Some(done_msg),
                     }))
                 }
             }
@@ -1480,9 +1598,13 @@ impl App {
                     self.storage.path = trimmed.clone();
                     self.storage.cursor = 0;
                     self.storage.invalidate();
-                    PendingAction::Status(format!("탐색 경로 변경: {}", trimmed))
+                    PendingAction::Status(format!("{}: {}", tr("Scan path changed", "탐색 경로 변경"), trimmed))
                 } else {
-                    PendingAction::Status(format!("유효한 디렉터리 경로가 아닙니다: {}", trimmed))
+                    PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Not a valid directory path", "유효한 디렉터리 경로가 아닙니다"),
+                        trimmed
+                    ))
                 }
             }
             DialogKind::SchedCronSchedule => {
@@ -1490,7 +1612,11 @@ impl App {
                     return PendingAction::None;
                 }
                 PendingAction::NeedInput {
-                    title: "실행할 명령어 또는 스크립트 전체 경로 입력".to_string(),
+                    title: tr(
+                        "Enter full command or script path to execute",
+                        "실행할 명령어 또는 스크립트 전체 경로 입력",
+                    )
+                    .to_string(),
                     initial: String::new(),
                     kind: DialogKind::SchedCronCommand(trimmed),
                 }
@@ -1500,7 +1626,11 @@ impl App {
                     return PendingAction::None;
                 }
                 PendingAction::NeedConfirm {
-                    message: format!("크론 작업 '{} {}'을(를) 등록하시겠습니까?", sched, trimmed),
+                    message: if is_ko() {
+                        format!("크론 작업 '{} {}'을(를) 등록하시겠습니까?", sched, trimmed)
+                    } else {
+                        format!("Register cron job '{} {}'?", sched, trimmed)
+                    },
                     kind: DialogKind::SchedCronAddConfirm(sched, trimmed),
                 }
             }
@@ -1513,12 +1643,20 @@ impl App {
                     .unwrap_or_default();
                 if !cur_mp.is_empty() {
                     PendingAction::NeedConfirm {
-                        message: format!("'{}' (마운트: {})를 언마운트하시겠습니까?", trimmed, cur_mp),
+                        message: if is_ko() {
+                            format!("'{}' (마운트: {})를 언마운트하시겠습니까?", trimmed, cur_mp)
+                        } else {
+                            format!("Unmount '{}' (mounted at {})?", trimmed, cur_mp)
+                        },
                         kind: DialogKind::HwUnmountConfirm(trimmed),
                     }
                 } else {
                     PendingAction::NeedInput {
-                        title: "마운트할 대상 디렉터리 입력 (예: /mnt/usb)".to_string(),
+                        title: tr(
+                            "Enter target mount directory (e.g. /mnt/usb)",
+                            "마운트할 대상 디렉터리 입력 (예: /mnt/usb)",
+                        )
+                        .to_string(),
                         initial: "/mnt/usb".to_string(),
                         kind: DialogKind::HwMountDirInput(trimmed),
                     }
@@ -1529,7 +1667,11 @@ impl App {
                     return PendingAction::None;
                 }
                 PendingAction::NeedConfirm {
-                    message: format!("'{}'을(를) '{}'에 마운트하시겠습니까?", part, trimmed),
+                    message: if is_ko() {
+                        format!("'{}'을(를) '{}'에 마운트하시겠습니까?", part, trimmed)
+                    } else {
+                        format!("Mount '{}' at '{}'?", part, trimmed)
+                    },
                     kind: DialogKind::HwMountConfirm(part, trimmed),
                 }
             }
@@ -1541,55 +1683,58 @@ impl App {
         match kind {
             DialogKind::SvcStart(t) => {
                 let q = shell_quote(&t);
+                let msg = if is_ko() { format!("'{}' 시작 완료.", t) } else { format!("Started '{}'.", t) };
                 if is_macos() {
                     PendingAction::RunExternal {
                         script: format!("launchctl start {}", q),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 시작 명령 실행 완료.", t)),
+                        status_after: Some(msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("systemctl start {}", q),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 시작 완료.", t)),
+                        status_after: Some(msg),
                     }))
                 }
             }
             DialogKind::SvcStop(t) => {
                 let q = shell_quote(&t);
+                let msg = if is_ko() { format!("'{}' 중지 완료.", t) } else { format!("Stopped '{}'.", t) };
                 if is_macos() {
                     PendingAction::RunExternal {
                         script: format!("launchctl stop {}", q),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 중지 명령 실행 완료.", t)),
+                        status_after: Some(msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("systemctl stop {}", q),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 중지 완료.", t)),
+                        status_after: Some(msg),
                     }))
                 }
             }
             DialogKind::SvcRestart(t) => {
                 let q = shell_quote(&t);
+                let msg = if is_ko() { format!("'{}' 재시작 완료.", t) } else { format!("Restarted '{}'.", t) };
                 if is_macos() {
                     PendingAction::RunExternal {
                         script: format!("launchctl stop {}; launchctl start {}", q, q),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 재시작 완료.", t)),
+                        status_after: Some(msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("systemctl restart {}", q),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 재시작 완료.", t)),
+                        status_after: Some(msg),
                     }))
                 }
             }
@@ -1599,18 +1744,30 @@ impl App {
                     script: format!("systemctl {} {}", sub, shell_quote(&t)),
                     privileged: true,
                     reload_active_tab: true,
-                    status_after: Some(format!("'{}' {} 완료.", t, sub)),
+                    status_after: Some(if is_ko() {
+                        format!("'{}' {} 완료.", t, sub)
+                    } else {
+                        format!("{}d '{}'.", sub, t)
+                    }),
                 }))
             }
             DialogKind::ProcTerm(pid) => {
                 let _ = run_shell(&format!("kill -15 {}", shell_quote(&pid)));
                 self.services.loaded = false;
-                PendingAction::Status(format!("PID {}에 SIGTERM을 전송했습니다.", pid))
+                PendingAction::Status(if is_ko() {
+                    format!("PID {}에 SIGTERM을 전송했습니다.", pid)
+                } else {
+                    format!("Sent SIGTERM to PID {}.", pid)
+                })
             }
             DialogKind::ProcKill(pid) => {
                 let _ = run_shell(&format!("kill -9 {}", shell_quote(&pid)));
                 self.services.loaded = false;
-                PendingAction::Status(format!("PID {}에 SIGKILL을 전송했습니다.", pid))
+                PendingAction::Status(if is_ko() {
+                    format!("PID {}에 SIGKILL을 전송했습니다.", pid)
+                } else {
+                    format!("Sent SIGKILL to PID {}.", pid)
+                })
             }
             DialogKind::NetFwToggle(active) => {
                 if is_macos() {
@@ -1619,7 +1776,11 @@ impl App {
                         script: format!("/usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate {}", st),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("macOS 방화벽 상태 변경({}) 완료.", st)),
+                        status_after: Some(if is_ko() {
+                            format!("macOS 방화벽 상태 변경({}) 완료.", st)
+                        } else {
+                            format!("Changed macOS firewall state ({}).", st)
+                        }),
                     }))
                 } else {
                     let script = if active { "ufw disable" } else { "ufw --force enable" };
@@ -1627,20 +1788,31 @@ impl App {
                         script: script.to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("UFW 방화벽 상태를 변경했습니다.".to_string()),
+                        status_after: Some(
+                            tr("UFW firewall state updated.", "UFW 방화벽 상태를 변경했습니다.")
+                                .to_string(),
+                        ),
                     }))
                 }
             }
             DialogKind::DockerStartDaemon => {
                 if is_macos() {
                     let _ = run_shell("open -a Docker 2>/dev/null || colima start 2>/dev/null || true");
-                    PendingAction::Status("Docker 실행을 요청했습니다. 잠시 후 [R] 키로 새로고침하세요.".to_string())
+                    PendingAction::Status(
+                        tr(
+                            "Requested Docker launch. Press [R] shortly to refresh.",
+                            "Docker 실행을 요청했습니다. 잠시 후 [R] 키로 새로고침하세요.",
+                        )
+                        .to_string(),
+                    )
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: "systemctl start docker".to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("Docker 데몬 시작 완료.".to_string()),
+                        status_after: Some(
+                            tr("Docker daemon started.", "Docker 데몬 시작 완료.").to_string(),
+                        ),
                     }))
                 }
             }
@@ -1648,40 +1820,59 @@ impl App {
                 script: format!("docker start {}", shell_quote(&t)),
                 privileged: false,
                 reload_active_tab: true,
-                status_after: Some(format!("컨테이너 '{}' 시작 완료.", t)),
+                status_after: Some(if is_ko() {
+                    format!("컨테이너 '{}' 시작 완료.", t)
+                } else {
+                    format!("Started container '{}'.", t)
+                }),
             },
             DialogKind::DockerStop(t) => PendingAction::RunExternal {
                 script: format!("docker stop {}", shell_quote(&t)),
                 privileged: false,
                 reload_active_tab: true,
-                status_after: Some(format!("컨테이너 '{}' 중지 완료.", t)),
+                status_after: Some(if is_ko() {
+                    format!("컨테이너 '{}' 중지 완료.", t)
+                } else {
+                    format!("Stopped container '{}'.", t)
+                }),
             },
             DialogKind::DockerRestart(t) => PendingAction::RunExternal {
                 script: format!("docker restart {}", shell_quote(&t)),
                 privileged: false,
                 reload_active_tab: true,
-                status_after: Some(format!("컨테이너 '{}' 재시작 완료.", t)),
+                status_after: Some(if is_ko() {
+                    format!("컨테이너 '{}' 재시작 완료.", t)
+                } else {
+                    format!("Restarted container '{}'.", t)
+                }),
             },
             DialogKind::DockerPrune => PendingAction::RunExternal {
                 script: "docker system prune -f".to_string(),
                 privileged: false,
                 reload_active_tab: true,
-                status_after: Some("Docker 미사용 리소스 정리를 완료했습니다.".to_string()),
+                status_after: Some(
+                    tr(
+                        "Pruned unused Docker resources.",
+                        "Docker 미사용 리소스 정리를 완료했습니다.",
+                    )
+                    .to_string(),
+                ),
             },
             DialogKind::PkgUpgradeAll => {
+                let done_msg = tr("All packages upgraded.", "전체 패키지 업그레이드 완료.").to_string();
                 if matches!(self.packages.manager, crate::tabs::packages::PkgManager::Brew) {
                     PendingAction::RunExternal {
                         script: "brew upgrade".to_string(),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some("전체 패키지 업그레이드 완료.".to_string()),
+                        status_after: Some(done_msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: "apt upgrade -y".to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("전체 패키지 업그레이드 완료.".to_string()),
+                        status_after: Some(done_msg),
                     }))
                 }
             }
@@ -1694,6 +1885,11 @@ impl App {
                     .map(|p| p.arch == "cask")
                     .unwrap_or(false);
                 let q = shell_quote(&t);
+                let done_msg = if is_ko() {
+                    format!("'{}' 업데이트 완료.", t)
+                } else {
+                    format!("Updated '{}'.", t)
+                };
                 if matches!(self.packages.manager, crate::tabs::packages::PkgManager::Brew) {
                     let cmd = if is_cask {
                         format!("brew upgrade --cask {}", q)
@@ -1704,14 +1900,14 @@ impl App {
                         script: cmd,
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 업데이트 완료.", t)),
+                        status_after: Some(done_msg),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("apt install --only-upgrade -y {}", q),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some(format!("'{}' 업데이트 완료.", t)),
+                        status_after: Some(done_msg),
                     }))
                 }
             }
@@ -1721,14 +1917,18 @@ impl App {
                         script: "brew cleanup".to_string(),
                         privileged: false,
                         reload_active_tab: true,
-                        status_after: Some("Homebrew 캐시 정리 완료.".to_string()),
+                        status_after: Some(
+                            tr("Homebrew cache cleaned.", "Homebrew 캐시 정리 완료.").to_string(),
+                        ),
                     }
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: "apt autoremove -y && apt autoclean".to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("패키지 및 캐시 정리 완료.".to_string()),
+                        status_after: Some(
+                            tr("Packages & cache cleaned.", "패키지 및 캐시 정리 완료.").to_string(),
+                        ),
                     }))
                 }
             }
@@ -1736,13 +1936,22 @@ impl App {
                 if is_macos() {
                     let _ = run_shell("find \"$HOME/Library/Logs\" -type f -mtime +7 -delete 2>/dev/null || true");
                     self.storage.invalidate();
-                    PendingAction::Status("7일 이상 된 사용자 로그 정리를 완료했습니다.".to_string())
+                    PendingAction::Status(
+                        tr(
+                            "Cleaned user logs older than 7 days.",
+                            "7일 이상 된 사용자 로그 정리를 완료했습니다.",
+                        )
+                        .to_string(),
+                    )
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: "journalctl --vacuum-time=7d".to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("시스템 저널 로그 정리 완료.".to_string()),
+                        status_after: Some(
+                            tr("System journal logs vacuumed.", "시스템 저널 로그 정리 완료.")
+                                .to_string(),
+                        ),
                     }))
                 }
             }
@@ -1750,13 +1959,21 @@ impl App {
                 if is_macos() {
                     let _ = run_shell("find /tmp -mindepth 1 -mtime +7 -delete 2>/dev/null || true");
                     self.storage.invalidate();
-                    PendingAction::Status("/tmp 임시 파일 정리 완료.".to_string())
+                    PendingAction::Status(
+                        tr("Cleaned old /tmp temporary files.", "/tmp 임시 파일 정리 완료.").to_string(),
+                    )
                 } else {
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: "apt-get clean 2>/dev/null || true; find /tmp -mindepth 1 -mtime +7 -delete 2>/dev/null || true".to_string(),
                         privileged: true,
                         reload_active_tab: true,
-                        status_after: Some("APT 캐시 및 임시 파일 정리 완료.".to_string()),
+                        status_after: Some(
+                            tr(
+                                "APT cache & temporary files cleaned.",
+                                "APT 캐시 및 임시 파일 정리 완료.",
+                            )
+                            .to_string(),
+                        ),
                     }))
                 }
             }
@@ -1764,42 +1981,59 @@ impl App {
                 script: format!("rm -rf {}", shell_quote(&path)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' 항목을 삭제했습니다.", path)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' 항목을 삭제했습니다.", path)
+                } else {
+                    format!("Deleted '{}'.", path)
+                }),
             })),
             DialogKind::CleanupExecute(items) => {
                 let need_sudo = items.iter().any(|i| i.selected && i.needs_sudo);
                 if need_sudo && !self.sudo.has_access() {
                     return PendingAction::NeedSudoThen(Box::new(PendingAction::NeedConfirm {
-                        message: "sudo 인증 완료. 선택한 용량 확보 정리를 지금 실행할까요?".to_string(),
+                        message: tr(
+                            "sudo verified. Run selected cleanup tasks now?",
+                            "sudo 인증 완료. 선택한 용량 확보 정리를 지금 실행할까요?",
+                        )
+                        .to_string(),
                         kind: DialogKind::CleanupExecute(items),
                     }));
                 }
                 let report = execute_cleanup(&items, &mut self.sudo);
                 self.storage.invalidate();
-                self.status_msg = format!(
-                    "용량 정리 완료: 성공 {}건 / 실패 {}건",
-                    report.executed, report.failed
-                );
+                self.status_msg = if is_ko() {
+                    format!("용량 정리 완료: 성공 {}건 / 실패 {}건", report.executed, report.failed)
+                } else {
+                    format!("Cleanup complete: {} succeeded / {} failed", report.executed, report.failed)
+                };
                 PendingAction::ShowDetail {
-                    title: "용량 확보 정리 결과".to_string(),
+                    title: tr("Disk Cleanup Result", "용량 확보 정리 결과").to_string(),
                     content: format_report_text(&report),
                 }
             }
             DialogKind::AppUninstallExecute(app_info) => {
                 let report = uninstall_app_completely(&app_info, &mut self.sudo);
                 self.storage.invalidate();
-                self.status_msg = format!("'{}' 앱 완전 삭제가 완료되었습니다.", app_info.name);
+                self.status_msg = if is_ko() {
+                    format!("'{}' 앱 완전 삭제가 완료되었습니다.", app_info.name)
+                } else {
+                    format!("Uninstalled '{}' completely.", app_info.name)
+                };
                 PendingAction::ShowDetail {
-                    title: format!("앱 완전 삭제 결과: {}", app_info.name),
+                    title: format!("{}: {}", tr("App Uninstall Result", "앱 완전 삭제 결과"), app_info.name),
                     content: report,
                 }
             }
             DialogKind::DuplicateDeleteExecute(groups) => {
                 let report = delete_selected_duplicates(&groups);
                 self.storage.invalidate();
-                self.status_msg = "선택된 중복 파일 정리가 완료되었습니다.".to_string();
+                self.status_msg = tr(
+                    "Selected duplicate files cleaned.",
+                    "선택된 중복 파일 정리가 완료되었습니다.",
+                )
+                .to_string();
                 PendingAction::ShowDetail {
-                    title: "중복 파일 정리 결과".to_string(),
+                    title: tr("Duplicate Cleanup Result", "중복 파일 정리 결과").to_string(),
                     content: report,
                 }
             }
@@ -1807,30 +2041,47 @@ impl App {
                 let entry = format!("{} {}", sched, cmd);
                 let _ = run_shell(&format!("(crontab -l 2>/dev/null || true; printf '%s\\n' {}) | crontab -", shell_quote(&entry)));
                 self.scheduler.loaded = false;
-                PendingAction::Status(format!("새 크론 작업 등록: {}", entry))
+                PendingAction::Status(format!(
+                    "{}: {}",
+                    tr("Registered cron job", "새 크론 작업 등록"),
+                    entry
+                ))
             }
             DialogKind::SchedCronDelete(line) => {
                 let _ = run_shell(&format!("crontab -l 2>/dev/null | grep -vF -- {} | crontab -", shell_quote(&line)));
                 self.scheduler.loaded = false;
-                PendingAction::Status("선택한 사용자 크론 작업을 삭제했습니다.".to_string())
+                PendingAction::Status(
+                    tr("Deleted selected user cron job.", "선택한 사용자 크론 작업을 삭제했습니다.")
+                        .to_string(),
+                )
             }
             DialogKind::SchedCronTest(cmd) => PendingAction::RunExternal {
                 script: cmd,
                 privileged: false,
                 reload_active_tab: false,
-                status_after: Some("크론 명령 테스트 실행 완료.".to_string()),
+                status_after: Some(
+                    tr("Cron test command finished.", "크론 명령 테스트 실행 완료.").to_string(),
+                ),
             },
             DialogKind::SchedTimerStop(u) => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: format!("systemctl stop {}", shell_quote(&u)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' 중지 완료.", u)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' 중지 완료.", u)
+                } else {
+                    format!("Stopped '{}'.", u)
+                }),
             })),
             DialogKind::SchedTimerStart(u) => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: format!("systemctl start {}", shell_quote(&u)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' 시작 완료.", u)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' 시작 완료.", u)
+                } else {
+                    format!("Started '{}'.", u)
+                }),
             })),
             DialogKind::SchedTimerToggleEnable(u, is_en) => {
                 let sub = if is_en { "disable" } else { "enable" };
@@ -1838,32 +2089,50 @@ impl App {
                     script: format!("systemctl {} {}", sub, shell_quote(&u)),
                     privileged: true,
                     reload_active_tab: true,
-                    status_after: Some(format!("'{}' {} 완료.", u, sub)),
+                    status_after: Some(if is_ko() {
+                        format!("'{}' {} 완료.", u, sub)
+                    } else {
+                        format!("{}d '{}'.", sub, u)
+                    }),
                 }))
             }
             DialogKind::SchedTimerTrigger(svc) => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: format!("systemctl start {}", shell_quote(&svc)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' 수동 트리거 실행 완료.", svc)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' 수동 트리거 실행 완료.", svc)
+                } else {
+                    format!("Triggered '{}'.", svc)
+                }),
             })),
             DialogKind::HwSmartInstall => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: "apt install -y smartmontools".to_string(),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some("smartmontools 설치 완료.".to_string()),
+                status_after: Some(
+                    tr("smartmontools installed.", "smartmontools 설치 완료.").to_string(),
+                ),
             })),
             DialogKind::HwUnmountConfirm(part) => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: format!("umount {}", shell_quote(&part)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' 언마운트 완료.", part)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' 언마운트 완료.", part)
+                } else {
+                    format!("Unmounted '{}'.", part)
+                }),
             })),
             DialogKind::HwMountConfirm(part, mp) => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                 script: format!("mkdir -p {} && mount {} {} && df -h {}", shell_quote(&mp), shell_quote(&part), shell_quote(&mp), shell_quote(&mp)),
                 privileged: true,
                 reload_active_tab: true,
-                status_after: Some(format!("'{}' -> '{}' 마운트 완료.", part, mp)),
+                status_after: Some(if is_ko() {
+                    format!("'{}' -> '{}' 마운트 완료.", part, mp)
+                } else {
+                    format!("Mounted '{}' -> '{}'.", part, mp)
+                }),
             })),
             _ => PendingAction::None,
         }

@@ -23,19 +23,28 @@ impl InstalledAppInfo {
     pub fn preview_lines(&self) -> Vec<String> {
         let mut lines = vec![
             format!(
-                "앱 본체 : {:>10}  {}",
+                "{:<10}: {:>10}  {}",
+                tr("App Bundle", "앱 본체"),
                 format_bytes(self.app_bytes),
                 self.app_path.display()
             ),
             format!(
-                "번들 ID : {}",
-                self.bundle_id.as_deref().unwrap_or("(없음)")
+                "{:<10}: {}",
+                tr("Bundle ID", "번들 ID"),
+                self.bundle_id.as_deref().unwrap_or(tr("(None)", "(없음)"))
             ),
             String::new(),
-            format!("[연관 잔여 경로 ({}개)]", self.related_paths.len()),
+            if is_ko() {
+                format!("[연관 잔여 경로 ({}개)]", self.related_paths.len())
+            } else {
+                format!("[Related Residual Paths ({})]", self.related_paths.len())
+            },
         ];
         if self.related_paths.is_empty() {
-            lines.push("  (탐지된 연관 Library 파일 없음)".to_string());
+            lines.push(
+                tr("  (No related Library files found)", "  (탐지된 연관 Library 파일 없음)")
+                    .to_string(),
+            );
         } else {
             for (p, sz) in &self.related_paths {
                 lines.push(format!("  {:>10}  {}", format_bytes(*sz), p.display()));
@@ -291,18 +300,18 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
         match res {
             Ok(_) => {
                 ok_cnt += 1;
-                logs.push(format!("✔ 삭제 완료: {}", target.display()));
+                logs.push(format!("✔ {}: {}", tr("Deleted", "삭제 완료"), target.display()));
             }
             Err(_) => {
                 let q = shell_quote(&target.to_string_lossy());
                 match sudo.run_privileged_sh(&format!("rm -rf {}", q)) {
                     Ok(out) if out.status.success() => {
                         ok_cnt += 1;
-                        logs.push(format!("✔ (sudo) 삭제 완료: {}", target.display()));
+                        logs.push(format!("✔ (sudo) {}: {}", tr("Deleted", "삭제 완료"), target.display()));
                     }
                     Ok(_) | Err(_) => {
                         fail_cnt += 1;
-                        logs.push(format!("✖ 삭제 실패: {}", target.display()));
+                        logs.push(format!("✖ {}: {}", tr("Delete failed", "삭제 실패"), target.display()));
                     }
                 }
             }
@@ -311,19 +320,35 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
 
     let after = root_free_bytes();
     let freed = after.saturating_sub(before);
-    let mut report = format!(
-        "━━ 앱 완전 삭제 결과: {} ━━\n\n\
-         • 처리: 성공 {}건 / 실패 {}건\n\
-         • 예상 용량: {}\n\
-         • 여유 공간: {} → {} (실제 확보: +{})\n\n[세부 내역]\n",
-        app.name,
-        ok_cnt,
-        fail_cnt,
-        format_bytes(app.total_bytes),
-        format_bytes(before),
-        format_bytes(after),
-        format_bytes(freed)
-    );
+    let mut report = if is_ko() {
+        format!(
+            "━━ 앱 완전 삭제 결과: {} ━━\n\n\
+             • 처리: 성공 {}건 / 실패 {}건\n\
+             • 예상 용량: {}\n\
+             • 여유 공간: {} → {} (실제 확보: +{})\n\n[세부 내역]\n",
+            app.name,
+            ok_cnt,
+            fail_cnt,
+            format_bytes(app.total_bytes),
+            format_bytes(before),
+            format_bytes(after),
+            format_bytes(freed)
+        )
+    } else {
+        format!(
+            "━━ App Uninstall Result: {} ━━\n\n\
+             • Result     : {} succeeded / {} failed\n\
+             • Est. Size  : {}\n\
+             • Free Space : {} → {} (Freed: +{})\n\n[Details]\n",
+            app.name,
+            ok_cnt,
+            fail_cnt,
+            format_bytes(app.total_bytes),
+            format_bytes(before),
+            format_bytes(after),
+            format_bytes(freed)
+        )
+    };
     for l in logs {
         report.push_str(&format!("  {}\n", l));
     }

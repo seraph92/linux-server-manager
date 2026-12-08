@@ -123,7 +123,7 @@ impl SudoManager {
             return Command::new(prog)
                 .args(args)
                 .output()
-                .map_err(|e| format!("실행 오류: {}", e));
+                .map_err(|e| format!("{}: {}", tr("Execution error", "실행 오류"), e));
         }
 
         if let Ok(st) = Command::new("sudo")
@@ -138,7 +138,7 @@ impl SudoManager {
                     .arg(prog)
                     .args(args)
                     .output()
-                    .map_err(|e| format!("실행 오류: {}", e));
+                    .map_err(|e| format!("{}: {}", tr("Execution error", "실행 오류"), e));
             }
         }
 
@@ -155,14 +155,14 @@ impl SudoManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("sudo 실행 오류: {}", e))?;
+            .map_err(|e| format!("{}: {}", tr("sudo exec error", "sudo 실행 오류"), e))?;
 
         if let Some(mut stdin) = child.stdin.take() {
             let _ = writeln!(stdin, "{}", pw);
         }
         child
             .wait_with_output()
-            .map_err(|e| format!("sudo 대기 오류: {}", e))
+            .map_err(|e| format!("{}: {}", tr("sudo wait error", "sudo 대기 오류"), e))
     }
 
     /// 관리자 권한으로 bash -c 스크립트 실행 (stdout/stderr 캡처)
