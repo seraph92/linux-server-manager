@@ -472,9 +472,9 @@ mod tests {
 
     #[test]
     fn test_parse_ps_process_line_separates_stat_and_command() {
-        let entry = parse_ps_process_line("92469 beomkaklee 44.6 0.8 S Google Chrome Helper (Renderer)").unwrap();
+        let entry = parse_ps_process_line("92469 alice 44.6 0.8 S Google Chrome Helper (Renderer)").unwrap();
         assert_eq!(entry.col1, "92469");
-        assert_eq!(entry.col2, "beomkaklee");
+        assert_eq!(entry.col2, "alice");
         assert_eq!(entry.col3, "44.6%");
         assert_eq!(entry.col4, "0.8%");
         assert_eq!(entry.col5, "S");
