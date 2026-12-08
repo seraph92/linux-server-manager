@@ -1,107 +1,113 @@
 # 🐧 LSM / 🍎 MSM (Linux & macOS Server Manager)
 
-**Rust 단일 바이너리(`lsm-rs`)** 기반의 크로스 플랫폼 풀스크린 서버·시스템 관리 TUI 대시보드 및 CLI 툴킷입니다.
+**English** | [한국어](README.ko.md)
 
-- **Linux 지원**: Ubuntu, Debian, RHEL/CentOS/Rocky, Arch 등 (`systemctl`, `journalctl`, `ss`, `ufw`, `apt`/`dnf`, `lsblk`, `lsusb`)
-- **macOS 지원**: Apple Silicon (M1~M4) & Intel Mac 완벽 호환 (`sysctl`, `launchctl`, `log show/stream`, `lsof`, `pfctl`/`socketfilterfw`, `brew`, `csrutil`/`fdesetup`/`spctl`, `diskutil`, `tmutil`)
-- **마우스 & 키보드 완벽 지원**: `ratatui` + `crossterm` 기반의 안전한 SGR 마우스 클릭/휠 스크롤 및 비동기 백그라운드 스캔 지원
+A cross-platform, full-screen terminal UI (TUI) dashboard and CLI toolkit for Linux and macOS server/system administration, built as a **single Rust binary (`lsm-rs`)**.
+
+- **Linux Support**: Ubuntu, Debian, RHEL/CentOS/Rocky, Arch, etc. (`systemctl`, `journalctl`, `ss`, `ufw`, `apt`/`dnf`, `lsblk`, `lsusb`)
+- **macOS Support**: Full Apple Silicon (M1–M4) & Intel compatibility (`sysctl`, `launchctl`, `log show/stream`, `lsof`, `pfctl`/`socketfilterfw`, `brew`, `csrutil`/`fdesetup`/`spctl`, `diskutil`, `tmutil`)
+- **Mouse & Keyboard First**: Powered by `ratatui` + `crossterm` with SGR mouse clicks, scroll-wheel navigation, and non-blocking asynchronous background scans
+- **Bilingual UI (EN / KO)**: Defaults to English; switch between English and Korean anytime inside the TUI (`[O]` or `⚙ Settings`) or via CLI (`--lang` / `lsm-rs config`)
 
 ---
 
-## 🚀 빠른 시작 (Rust 메인 에디션)
+## 🚀 Quick Start
 
 ```bash
-# 1. 저장소 클론 및 릴리즈 빌드
-git clone <REPOSITORY_URL>
+# 1. Clone the repository and build the release binary
+git clone https://github.com/seraph92/linux-server-manager.git
 cd linux-server-manager
 cargo build --release
 
-# 2. 풀스크린 TUI 대시보드 실행
+# 2. Launch the full-screen TUI dashboard
 ./target/release/lsm-rs
 
-# 3. 시스템 전역 명령어(lsm-rs, lsm, msm)로 설치 (선택)
+# 3. (Optional) Install globally as lsm-rs, lsm, and msm
 ./install.sh
 ```
 
-### CLI 옵션 및 서브커맨드 (단일 바이너리)
-- `lsm-rs --tab <0-9>`: 특정 탭으로 바로 시작
-- `lsm-rs --snapshot --tab <0-9>`: 지정한 탭 화면을 표준 출력으로 1회 렌더링 후 종료
-- `lsm-rs status`: 서버 리소스 및 GPU 즉시 요약 출력
-- `lsm-rs ports`: 열린 포트 및 방화벽 상태 즉시 출력
-- `lsm-rs pkg`: 업그레이드 가능 패키지(Homebrew Formula+Cask / APT / DNF) 현황 출력
-- `lsm-rs audit`: 시스템 보안 감사 점수 및 점검 결과 출력
-- `lsm-rs storage`: 디스크 파티션 및 스토리지 점유 현황 출력
-- `lsm-rs cron`: Crontab 및 `systemd` 타이머 / `launchd` 스케줄 현황 출력
-- `lsm-rs hw`: 물리 디스크(HDD/SSD/NVMe) 및 USB 외부 디바이스 현황 출력
-- `lsm-rs cpu`: CPU 아키텍처, 가상화(`VT-x`/`KVM`/`Hypervisor`), 플래그 및 취약점 리포트
-- `lsm-rs sysinfo`: 메인보드, BIOS, RAM 슬롯/속도 및 PCIe 하드웨어 스펙
-- `lsm-rs clean --dry-run [-v]`: macOS/Linux 디스크 용량 확보 가능 항목 미리보기 (`--dry-run` 없이 실행 시 안전 항목 정리)
-- `lsm-rs apps`: macOS 설치된 앱(`.app`) 본체 및 연관 `~/Library` 파일 용량 조회
-- `lsm-rs duplicates`: `~/Downloads`, `~/Documents`, `~/Desktop` 내 1MB+ 중복 파일(SHA-256) 탐지
-- `lsm-rs config [--lang <en|ko>]`: 기본 언어 설정 조회 및 변경 (`en` 기본값, TUI 내부에서는 **`[O]`** 키 또는 상단 **`⚙ Settings`** 클릭으로 실시간 전환 가능)
+### CLI Options & Subcommands
+
+- `lsm-rs --tab <0-9>`: Start directly on a specific tab
+- `lsm-rs --lang <en|ko>`: Override UI/CLI language for the current run (default: `en`)
+- `lsm-rs --snapshot --tab <0-9>`: Render a single tab snapshot to stdout and exit
+- `lsm-rs status`: Print system resource and GPU summary
+- `lsm-rs ports`: Print listening ports and firewall status
+- `lsm-rs pkg`: Print upgradable packages summary (Homebrew Formula+Cask / APT / DNF)
+- `lsm-rs audit`: Print system security audit score and findings
+- `lsm-rs storage`: Print disk partitions and storage usage
+- `lsm-rs cron`: Print crontab and `systemd` timer / `launchd` schedules
+- `lsm-rs hw`: Print physical disks (HDD/SSD/NVMe) and USB devices
+- `lsm-rs cpu`: Print CPU architecture, virtualization (`VT-x`/`KVM`/`Hypervisor`), flags, and mitigations
+- `lsm-rs sysinfo`: Print motherboard, BIOS/UEFI, memory, and PCIe hardware specs
+- `lsm-rs clean --dry-run [-v]`: Preview reclaimable disk space on macOS/Linux (omit `--dry-run` to clean default `[Safe]` items)
+- `lsm-rs apps`: List installed macOS `.app` bundles and related `~/Library` sizes
+- `lsm-rs duplicates`: Scan `~/Downloads`, `~/Documents`, and `~/Desktop` for duplicate files (`>= 1 MB`, SHA-256)
+- `lsm-rs config [--lang <en|ko>]`: View or persist the default language (`en` by default, stored in `~/.config/lsm-rs/config`)
 
 ---
 
-## ✨ 주요 기능 (10개 탭 + 내장 `sudo` 인증)
+## ✨ Features (10 Tabs + Built-in `sudo` Auth)
 
-- **🔑 내장 관리자(`sudo`) 비밀번호 인증**:
-  - 일반 사용자로 실행하더라도 관리자 권한이 필요한 기능 실행 시 대시보드 내 마스킹(`*`)된 비밀번호 프롬프트가 자동으로 표시됩니다.
-  - 언제든 **`[A]`** 키 또는 상단 상태바 배지 클릭으로 즉시 인증할 수 있으며, 비밀번호는 메모리 내에만 보관되고 종료 시 즉시 초기화됩니다.
+- **🔑 Built-in `sudo` Password Prompt**:
+  - Even when launched as a standard user, privileged actions automatically trigger a masked (`*`) password prompt inside the dashboard.
+  - Press **`[A]`** or click the top `sudo` badge anytime to authenticate; credentials live only in memory and are wiped on exit.
 
-1. **`[1]` 요약 (`Overview`)**: OS/커널/Uptime/Load Avg, 실시간 CPU·RAM·Swap·디스크 I/O·네트워크 게이지, GPU 모니터링(`system_profiler`/`nvidia-smi`), 파티션 사용량, 상위 CPU 프로세스, CPU 상세 리포트(`[c]`)
-2. **`[2]` 서비스/프로세스 (`Services`)**: `launchctl`/`systemctl` 서비스 제어 및 프로세스 CPU/MEM 정렬·검색·시그널(`SIGTERM`/`SIGKILL`)
-3. **`[3]` 로그 (`Logs`)**: macOS `log show/stream` 및 Linux `journalctl`/로그 파일 조회, 컬러 하이라이팅, 검색 필터(`/`), Follow 모드(`[f]`)
-4. **`[4]` 네트워크 (`Network`)**: TCP 연결 상태 집계, 열린 포트(`lsof`/`ss`), 방화벽(`socketfilterfw`/`pfctl`/`ufw`) 조회 및 제어
-5. **`[5]` 도커 (`Docker`)**: 컨테이너/이미지 조회, 시작/중지/재시작, 실시간 로그, 셸 접속, 리소스 통계, `system prune`
-6. **`[6]` 패키지 (`Packages`)**: Homebrew(Formula + Cask GUI 앱) / APT / DNF / YUM 자동 감지, 업그레이드·설치·삭제·정리
-7. **`[7]` 보안 (`Security`)**: 종합 보안 점수(100점) 산출, macOS(`SIP`/`FileVault`/`Gatekeeper`/`AppFW`) 및 Linux(`UID 0`/`SSH`/`파일 권한`/`방화벽`/`Brute-force`) 점검, 리포트 내보내기(`[w]`)
-8. **`[8]` 스토리지 (`Storage`)**:
-   - 비동기 백그라운드 `du` 용량 순위 및 20MB+ 대용량 파일 탐색(`[v]`), 하위/상위 폴더 드릴다운
-   - **`[w]` 용량 확보 마법사**: Homebrew·개발 캐시·오래된 로그·휴지통·Downloads 설치 파일·브라우저 캐시·삭제된 앱 잔여물·오래된 빌드 산출물(`target`/`node_modules`/`.venv`)·Xcode DerivedData·APFS 로컬 스냅샷 선택 정리 (`[d]` 대상 파일 미리보기)
-   - **`[U]` 앱 완전 삭제기**: `.app` 본체 + 연관 `~/Library` 파일 일괄 미리보기 및 삭제
-   - **`[D]` 중복 파일 탐지기**: 크기 + 4KB 프리픽스 + SHA-256 2단계 스캔 후 원본 보존 사본 삭제
-9. **`[9]` 스케줄 (`Scheduler`)**: 사용자/시스템 `crontab` 및 `systemd` 타이머 / `launchd` plist 통합 관리
-10. **`[0]` 하드웨어 (`HDD/USB`)**: 물리 디스크(`diskutil`/`lsblk`/SMART 진단) 및 USB 외부 디바이스 조회
+1. **`[1]` Overview**: OS/Kernel/Uptime/Load Avg, real-time CPU, RAM, Swap, Disk I/O, Network gauges, GPU monitoring (`system_profiler` / `nvidia-smi`), partitions, top CPU processes, and CPU architecture report (`[c]`)
+2. **`[2]` Services**: Manage `launchctl` / `systemctl` services and inspect/sort/filter/signal (`SIGTERM`/`SIGKILL`) running processes
+3. **`[3]` Logs**: Browse macOS `log show/stream` and Linux `journalctl` / log files with syntax highlighting, keyword filter (`/`), and live follow (`[f]`)
+4. **`[4]` Network**: TCP socket state summary, listening ports (`lsof`/`ss`), and firewall (`socketfilterfw`/`pfctl`/`ufw`) inspection & control
+5. **`[5]` Docker**: List containers/images, start/stop/restart, stream logs, open shell, view resource stats, and `system prune`
+6. **`[6]` Packages**: Auto-detect Homebrew (Formula + Cask GUI apps) / APT / DNF / YUM; update, upgrade, install, remove, and clean
+7. **`[7]` Security**: 100-point security audit score for macOS (`SIP`/`FileVault`/`Gatekeeper`/`AppFW`) and Linux (`UID 0`/`SSH`/permissions/firewall/brute-force), with report export (`[w]`)
+8. **`[8]` Storage**:
+   - Asynchronous background `du` ranking & large-file (`>20 MB`) explorer (`[v]`) with directory drill-down
+   - **`[w]` Disk Cleanup Wizard**: Selectively clean Homebrew, developer caches (`npm`/`uv`/`pip`/`gradle`/`cargo`), old logs, Trash, old Downloads installers, browser caches, uninstalled app leftovers, old build artifacts (`target`/`node_modules`/`.venv`), Xcode DerivedData, and APFS local snapshots (`[d]` to preview targets)
+   - **`[U]` Smart App Uninstaller (macOS)**: Preview and remove `.app` bundles together with related `~/Library` residual files
+   - **`[D]` Duplicate Finder**: Two-stage size + 4 KB prefix + SHA-256 scan; removes copies while keeping one original per group
+9. **`[9]` Scheduler**: Unified management of user/system `crontab` and `systemd` timers / `launchd` plists
+10. **`[0]` HW/USB**: Physical disks (`diskutil`/`lsblk`/SMART diagnostics) and USB peripheral inspection
 
 ---
 
-## ⌨️ 공통 단축키
+## ⌨️ Global Shortcuts
 
-| 단축키 | 동작 설명 |
+| Key | Action |
 | :--- | :--- |
-| `1` ~ `9`, `0` / `Tab` / `Shift+Tab` | 상단 10개 기능 탭 간 즉시 전환 (마우스 클릭 지원) |
-| `A` | 관리자(`sudo`) 비밀번호 입력 및 권한 즉시 인증 |
-| `↑` / `↓` (`k` / `j`) / 마우스 휠 | 목록 항목 위/아래 이동 및 모달 스크롤 |
-| `PgUp` / `PgDn` | 목록 페이지 단위 빠른 이동 |
-| `/` | 현재 탭 목록 또는 로그 실시간 키워드 필터링 |
-| `Enter` / `i` | 선택한 항목의 상세 상태 조회 |
-| `g` | 빠른 작업 메뉴(Quick Menu) 열기 |
-| `q` | 메모리 내 인증 세션 초기화 및 터미널 화면 복원 후 종료 |
+| `1` – `9`, `0` / `Tab` / `Shift+Tab` | Switch between the 10 tabs (mouse click supported) |
+| `O` | Open Settings modal to switch UI language (`English` / `한국어`) |
+| `A` | Authenticate administrator (`sudo`) privileges |
+| `↑` / `↓` (`k` / `j`) / Mouse Wheel | Move selection up/down or scroll modals |
+| `PgUp` / `PgDn` | Page-level scrolling |
+| `/` | Filter items or logs in the active tab |
+| `Enter` / `i` | Inspect detailed information for the selected item |
+| `g` | Open Quick Action Menu |
+| `q` | Clear in-memory auth session, restore terminal, and quit |
 
 ---
 
-## 🗂 저장소 구조
+## 🗂 Repository Structure
 
 ```text
 .
-├── Cargo.toml                 # Cargo 워크스페이스 루트
-├── install.sh                 # Rust 릴리즈 빌드 및 전역 설치 스크립트
-├── lsm-rs/                    # 메인 Rust TUI & CLI 프로젝트
-├── legacy/                    # Zero-dependency 순수 Bash 레거시 에디션 (lsm.sh, lib/, modules/, bin/)
-└── .github/workflows/         # GitHub Actions CI & 멀티 플랫폼 릴리즈 워크플로우
+├── Cargo.toml                 # Cargo workspace root
+├── install.sh                 # Release build & global install script
+├── lsm-rs/                    # Main Rust TUI & CLI crate
+├── legacy/                    # Zero-dependency pure Bash legacy edition (lsm.sh, lib/, modules/, bin/)
+└── .github/workflows/         # GitHub Actions CI & multi-platform release workflows
 ```
 
-> **Legacy Bash 에디션**: Rust 빌드 도구를 사용할 수 없는 최소 리눅스 서버 환경에서는 [`legacy/lsm.sh`](legacy/lsm.sh)를 별도 빌드 없이 바로 실행할 수 있습니다.
+> **Legacy Bash Edition**: On minimal Linux servers without a Rust toolchain, [`legacy/lsm.sh`](legacy/lsm.sh) can be run directly with zero build dependencies.
 
 ---
 
-## 🧪 테스트 및 개발
+## 🧪 Testing & Development
 
 ```bash
 cargo test --workspace
 cargo build --release --workspace
 ```
 
-## 📄 라이선스
+## 📄 License
 
 [MIT License](LICENSE)
