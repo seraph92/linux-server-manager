@@ -3,6 +3,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use crate::cleanup::root_free_bytes;
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{fit_width, format_bytes, is_macos, run_cmd, shell_quote};
 
@@ -332,14 +333,18 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
 /// CLI `lsm-rs apps` 출력
 pub fn run_apps_cli() {
     if !is_macos() {
-        println!("앱 완전 삭제기(apps)는 macOS(.app 번들) 전용 기능입니다.");
+        println!("{}", tr("Smart App Uninstaller is only available on macOS (.app bundles).", "앱 완전 삭제기(apps)는 macOS(.app 번들) 전용 기능입니다."));
         return;
     }
-    println!("━━ 설치된 앱 및 연관 Library 용량 스캔 중... ━━");
+    println!("{}", tr("━━ Scanning installed apps & related ~/Library usage... ━━", "━━ 설치된 앱 및 연관 Library 용량 스캔 중... ━━"));
     let apps = scan_installed_apps();
     println!(
         "\n{:<30} {:>10} {:>10} {:>10}  {}",
-        "앱 이름", "본체", "연관파일", "총합", "번들 ID"
+        tr("App Name", "앱 이름"),
+        tr("Bundle", "본체"),
+        tr("Related", "연관파일"),
+        tr("Total", "총합"),
+        tr("Bundle ID", "번들 ID")
     );
     println!("{}", "─".repeat(86));
     for a in apps.iter().take(40) {
@@ -353,7 +358,14 @@ pub fn run_apps_cli() {
             a.bundle_id.as_deref().unwrap_or("-")
         );
     }
-    println!("\n(TUI 대화형 완전 삭제는 `lsm-rs --tab 8` 후 [U] 키를 누르세요.)");
+    println!(
+        "\n{}",
+        if is_ko() {
+            "(TUI 대화형 완전 삭제는 `lsm-rs --tab 8` 후 [U] 키를 누르세요.)"
+        } else {
+            "(For interactive uninstall, run `lsm-rs --tab 8` and press [U].)"
+        }
+    );
 }
 
 #[cfg(test)]

@@ -8,6 +8,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{fit_width, format_bytes, is_macos, run_shell, shell_quote};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
@@ -296,30 +297,40 @@ impl StorageTab {
             .split(area);
 
         let mode_str = match self.mode {
-            StorageMode::Dirs => "[디렉터리별 용량 순위 (du -xh)] (v: 대용량 파일 >20MB)",
-            StorageMode::Files => "[대용량 파일(>20MB) 탐색] (v: 디렉터리 순위)",
+            StorageMode::Dirs => tr(
+                "[Directory Size Ranking (du -xh)] (v: Large Files >20MB)",
+                "[디렉터리별 용량 순위 (du -xh)] (v: 대용량 파일 >20MB)",
+            ),
+            StorageMode::Files => tr(
+                "[Large Files (>20MB) Explorer] (v: Directory Ranking)",
+                "[대용량 파일(>20MB) 탐색] (v: 디렉터리 순위)",
+            ),
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(" 탐색 경로: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Scan Path: ", " 탐색 경로: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::styled(&self.path, Style::default().fg(Color::Yellow)),
-                Span::raw(format!("  │  로그: {}  │  캐시: {}", self.journal_size, self.cache_size)),
+                Span::raw(if is_ko() {
+                    format!("  │  로그: {}  │  캐시: {}", self.journal_size, self.cache_size)
+                } else {
+                    format!("  │  Logs: {}  │  Caches: {}", self.journal_size, self.cache_size)
+                }),
             ]),
             Line::from(vec![
-                Span::styled(" 분석 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Mode     : ", " 분석 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::raw(mode_str),
             ]),
         ])
         .block(
             Block::default()
-                .title(" 스토리지 심층 분석 및 용량 정리 (Storage) ")
+                .title(tr(" Storage Deep Analyzer & Cleanup ", " 스토리지 심층 분석 및 용량 정리 (Storage) "))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
         f.render_widget(header, chunks[0]);
 
         let part_lines: Vec<Line> = if self.partitions.is_empty() {
-            vec![Line::from(" 파티션 정보 없음")]
+            vec![Line::from(tr(" No partition info", " 파티션 정보 없음"))]
         } else {
             self.partitions
                 .iter()
@@ -329,7 +340,7 @@ impl StorageTab {
         f.render_widget(
             Paragraph::new(part_lines).block(
                 Block::default()
-                    .title(" 파티션 현황 (df) ")
+                    .title(tr(" Partitions (df) ", " 파티션 현황 (df) "))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -344,12 +355,19 @@ impl StorageTab {
                 Line::from(vec![
                     Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                     Span::styled(
-                        format!("'{}' 경로의 스토리지 용량을 백그라운드에서 분석하고 있습니다...", self.path),
+                        if is_ko() {
+                            format!("'{}' 경로의 스토리지 용량을 백그라운드에서 분석하고 있습니다...", self.path)
+                        } else {
+                            format!("Analyzing storage usage under '{}' in background...", self.path)
+                        },
                         Style::default().fg(Color::Yellow),
                     ),
                 ]),
                 Line::from(Span::styled(
-                    "   (분석 중에도 다른 탭 이동, [p] 경로 변경, [q] 종료가 즉시 가능합니다)",
+                    tr(
+                        "   (You can switch tabs, press [p] to change path, or [q] to quit anytime)",
+                        "   (분석 중에도 다른 탭 이동, [p] 경로 변경, [q] 종료가 즉시 가능합니다)",
+                    ),
                     Style::default().fg(Color::DarkGray),
                 )),
             ])
@@ -392,7 +410,12 @@ impl StorageTab {
             ],
         )
         .header(
-            Row::new(vec!["용량(SIZE)", "유형", "수정일", "경로(PATH) [Enter: 진입 / u: 상위]"])
+            Row::new(vec![
+                tr("SIZE", "용량(SIZE)"),
+                tr("TYPE", "유형"),
+                tr("MTIME", "수정일"),
+                tr("PATH [Enter: Open / u: Up]", "경로(PATH) [Enter: 진입 / u: 상위]"),
+            ])
                 .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         )
         .block(

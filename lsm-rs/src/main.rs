@@ -3,6 +3,7 @@ mod app;
 mod cleanup;
 mod cli;
 mod duplicates;
+mod i18n;
 mod snapshot;
 mod sudo;
 mod sys;
@@ -28,6 +29,14 @@ use crate::tabs::Tab;
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
+
+    let cfg_lang = i18n::load_lang_from_config();
+    let active_lang = cli
+        .lang
+        .as_deref()
+        .and_then(i18n::Lang::from_str_code)
+        .unwrap_or(cfg_lang);
+    i18n::set_current_lang(active_lang);
 
     if let Some(sub) = cli.command {
         snapshot::run_subcommand(sub);

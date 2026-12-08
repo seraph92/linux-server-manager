@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sys::{current_user, fit_width, is_macos, run_cmd, run_shell, shell_quote};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
 
@@ -299,23 +300,35 @@ impl SchedulerTab {
             .split(area);
 
         let mode_str = match self.mode {
-            SchedMode::Cron => format!("[Crontab 스케줄 모드 ({}개)] (v: 타이머/launchd 보기)", self.items.len()),
+            SchedMode::Cron => {
+                if is_ko() {
+                    format!("[Crontab 스케줄 모드 ({}개)] (v: 타이머/launchd 보기)", self.items.len())
+                } else {
+                    format!("[Crontab Mode ({})] (v: Timers/launchd)", self.items.len())
+                }
+            }
             SchedMode::Timers => {
                 if is_macos() {
-                    format!("[macOS launchd plist 모드 ({}개)] (v: Crontab 보기)", self.items.len())
-                } else {
+                    if is_ko() {
+                        format!("[macOS launchd plist 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                    } else {
+                        format!("[macOS launchd plists ({})] (v: Crontab)", self.items.len())
+                    }
+                } else if is_ko() {
                     format!("[systemd Timers 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                } else {
+                    format!("[systemd Timers ({})] (v: Crontab)", self.items.len())
                 }
             }
         };
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" 조회 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Mode: ", " 조회 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::raw(mode_str),
             ]))
             .block(
                 Block::default()
-                    .title(" 스케줄러 및 자동화 작업 관리 (Scheduler) ")
+                    .title(tr(" Scheduler & Automation (Crontab / Timers) ", " 스케줄러 및 자동화 작업 관리 (Scheduler) "))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -324,11 +337,11 @@ impl SchedulerTab {
 
         let (headers, widths) = match self.mode {
             SchedMode::Cron => (
-                vec!["구분(OWNER)", "실행 주기(SCHEDULE)", "실행 명령어(COMMAND)"],
+                vec![tr("OWNER", "구분(OWNER)"), tr("SCHEDULE", "실행 주기(SCHEDULE)"), tr("COMMAND", "실행 명령어(COMMAND)")],
                 vec![Constraint::Length(20), Constraint::Length(22), Constraint::Min(20)],
             ),
             SchedMode::Timers => (
-                vec!["타이머/라벨", "경로 / 다음 실행", "상태 / 마지막", "구분/대상"],
+                vec![tr("TIMER/LABEL", "타이머/라벨"), tr("PATH / NEXT", "경로 / 다음 실행"), tr("STATE / LAST", "상태 / 마지막"), tr("TARGET", "구분/대상")],
                 vec![
                     Constraint::Length(34),
                     Constraint::Length(34),

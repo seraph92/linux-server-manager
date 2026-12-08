@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{command_exists, contains_ci, fit_width, is_macos, run_cmd, run_shell};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
@@ -276,13 +277,13 @@ impl NetworkTab {
             .split(area);
 
         let filter_str = if self.filter.is_empty() {
-            "없음 (/ 키)".to_string()
+            tr("None (/ to filter)", "없음 (/ 키)").to_string()
         } else {
             format!("'{}'", self.filter)
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(" TCP 요약: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" TCP Summary: ", " TCP 요약: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::styled(format!("LISTEN {} ", self.listen_cnt), Style::default().fg(Color::Cyan)),
                 Span::raw("│ "),
                 Span::styled(format!("ESTAB {} ", self.est_cnt), Style::default().fg(Color::Green)),
@@ -292,15 +293,19 @@ impl NetworkTab {
                 Span::styled(format!("CLOSE-WAIT {}", self.cw_cnt), Style::default().fg(Color::Red)),
             ]),
             Line::from(vec![
-                Span::styled(" 방화벽  : ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Firewall   : ", " 방화벽  : "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::raw(&self.fw_badge),
-                Span::raw("  │  검색: "),
+                Span::raw(tr("  │  Filter: ", "  │  검색: ")),
                 Span::styled(filter_str, Style::default().fg(Color::Yellow)),
             ]),
         ])
         .block(
             Block::default()
-                .title(format!(" 네트워크 연결 및 방화벽 (총 {}개 소켓) ", self.items.len()))
+                .title(if is_ko() {
+                    format!(" 네트워크 연결 및 방화벽 (총 {}개 소켓) ", self.items.len())
+                } else {
+                    format!(" Network Connections & Firewall ({} sockets) ", self.items.len())
+                })
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -331,7 +336,7 @@ impl NetworkTab {
             ],
         )
         .header(
-            Row::new(vec!["PROTO", "STATE", "로컬 주소:포트", "원격 주소", "프로세스/PID"])
+            Row::new(vec!["PROTO", "STATE", tr("LOCAL ADDR:PORT", "로컬 주소:포트"), tr("REMOTE ADDR", "원격 주소"), tr("PROCESS/PID", "프로세스/PID")])
                 .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         )
         .block(

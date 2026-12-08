@@ -9,6 +9,7 @@ use ratatui::Terminal;
 
 use crate::cleanup::{execute_cleanup, format_report_text, scan_cleanup_items, CleanupItem, RiskLevel};
 use crate::duplicates::{delete_selected_duplicates, scan_duplicates, DuplicateGroup};
+use crate::i18n::{is_ko, save_lang_to_config, set_current_lang, tr, Lang};
 use crate::sudo::SudoManager;
 use crate::sys::{current_user, is_macos, run_shell, shell_quote};
 use crate::uninstaller::{scan_installed_apps, uninstall_app_completely, InstalledAppInfo};
@@ -71,12 +72,16 @@ pub enum Modal {
         cursor: usize,
         preview: Option<(String, Vec<String>, usize)>,
     },
+    Settings {
+        selected: usize,
+    },
 }
 
 /// 마우스 hit-testing용 렌더링 좌표 캐시
 #[derive(Debug, Default, Clone)]
 pub struct HitMap {
     pub sudo_badge: Option<Rect>,
+    pub settings_badge: Option<Rect>,
     pub tab_rects: Vec<(Tab, Rect)>,
     pub list_area: Option<Rect>,
 }
@@ -113,7 +118,11 @@ impl App {
         Self {
             active_tab: start_tab,
             running: true,
-            status_msg: "환영합니다! 숫자키 [1~9, 0], [Tab] 또는 마우스 클릭으로 탭을 전환하세요. ([g]: 빠른메뉴, [A]: sudo 인증)".to_string(),
+            status_msg: tr(
+                "Welcome! Use [1-9,0], [Tab], or mouse click to switch tabs. ([g] Quick Menu, [O] Settings, [A] sudo)",
+                "환영합니다! 숫자키 [1~9, 0], [Tab] 또는 마우스 클릭으로 탭을 전환하세요. ([g] 빠른메뉴, [O] 설정, [A] sudo)",
+            )
+            .to_string(),
             sudo: SudoManager::new(),
             modal: None,
             cleanup_rx: None,
@@ -253,6 +262,11 @@ impl App {
                 self.modal = Some(Modal::QuickMenu { selected: 0 });
                 return;
             }
+            KeyCode::Char('O') => {
+                let sel = if is_ko() { 1 } else { 0 };
+                self.modal = Some(Modal::Settings { selected: sel });
+                return;
+            }
             _ => {}
         }
 
@@ -284,6 +298,9 @@ impl App {
                         *scroll = scroll.saturating_sub(3);
                     }
                     Some(Modal::QuickMenu { selected }) => {
+                        *selected = selected.saturating_sub(1);
+                    }
+                    Some(Modal::Settings { selected }) => {
                         *selected = selected.saturating_sub(1);
                     }
                     Some(Modal::CleanupWizard {
@@ -338,7 +355,12 @@ impl App {
                         }
                     }
                     Some(Modal::QuickMenu { selected }) => {
-                        if *selected + 1 < 13 {
+                        if *selected + 1 < 14 {
+                            *selected += 1;
+                        }
+                    }
+                    Some(Modal::Settings { selected }) => {
+                        if *selected < 1 {
                             *selected += 1;
                         }
                     }
@@ -411,10 +433,23 @@ impl App {
         if let Some(r) = self.hit_map.sudo_badge {
             if rect_contains(r, col, row) {
                 if self.sudo.has_access() {
-                    self.status_msg = "이미 관리자(sudo) 권한이 인증되어 있습니다.".to_string();
+                    self.status_msg = tr(
+                        "Administrator (sudo) privilege is already authenticated.",
+                        "이미 관리자(sudo) 권한이 인증되어 있습니다.",
+                    )
+                    .to_string();
                 } else {
                     self.open_password_modal(1, None);
                 }
+                return;
+            }
+        }
+
+        // 1-2. 상단 Settings 배지 클릭
+        if let Some(r) = self.hit_map.settings_badge {
+            if rect_contains(r, col, row) {
+                let sel = if is_ko() { 1 } else { 0 };
+                self.modal = Some(Modal::Settings { selected: sel });
                 return;
             }
         }
@@ -423,7 +458,11 @@ impl App {
         for &(tab, r) in &self.hit_map.tab_rects {
             if rect_contains(r, col, row) {
                 self.switch_tab(tab);
-                self.status_msg = format!("[{}] 탭으로 이동했습니다.", tab.label());
+                self.status_msg = if is_ko() {
+                    format!("[{}] 탭으로 이동했습니다.", tab.label())
+                } else {
+                    format!("Switched to [{}] tab.", tab.label())
+                };
                 return;
             }
         }
@@ -747,7 +786,7 @@ impl App {
                 }
             },
             Modal::QuickMenu { mut selected } => {
-                const MENU_LEN: usize = 13;
+                const MENU_LEN: usize = 14;
                 match key.code {
                     KeyCode::Esc | KeyCode::Char('q') => {}
                     KeyCode::Up | KeyCode::Char('k') => {
@@ -764,10 +803,18 @@ impl App {
                         if selected < 10 {
                             let tab = Tab::ALL[selected];
                             self.switch_tab(tab);
-                            self.status_msg = format!("[{}] 탭으로 이동했습니다.", tab.label());
+                            self.status_msg = if is_ko() {
+                                format!("[{}] 탭으로 이동했습니다.", tab.label())
+                            } else {
+                                format!("Switched to [{}] tab.", tab.label())
+                            };
                         } else if selected == 10 {
                             if self.sudo.has_access() {
-                                self.status_msg = "이미 관리자(sudo) 권한이 인증되어 있습니다.".to_string();
+                                self.status_msg = tr(
+                                    "Administrator (sudo) privilege is already authenticated.",
+                                    "이미 관리자(sudo) 권한이 인증되어 있습니다.",
+                                )
+                                .to_string();
                             } else {
                                 self.open_password_modal(1, None);
                             }
@@ -777,14 +824,18 @@ impl App {
                                     script: "brew update && brew upgrade".to_string(),
                                     privileged: false,
                                     reload_active_tab: true,
-                                    status_after: Some("Homebrew 전체 업그레이드가 완료되었습니다.".to_string()),
+                                    status_after: Some(
+                                        tr("Homebrew upgrade completed.", "Homebrew 전체 업그레이드가 완료되었습니다.").to_string(),
+                                    ),
                                 }
                             } else {
                                 PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                                     script: "apt update && apt upgrade -y".to_string(),
                                     privileged: true,
                                     reload_active_tab: true,
-                                    status_after: Some("패키지 전체 업그레이드가 완료되었습니다.".to_string()),
+                                    status_after: Some(
+                                        tr("Package upgrade completed.", "패키지 전체 업그레이드가 완료되었습니다.").to_string(),
+                                    ),
                                 }))
                             };
                             self.apply_action(act, terminal);
@@ -794,22 +845,68 @@ impl App {
                                     script: "brew cleanup; find /tmp -mindepth 1 -mtime +7 -delete 2>/dev/null || true".to_string(),
                                     privileged: false,
                                     reload_active_tab: true,
-                                    status_after: Some("macOS 캐시 및 임시 파일 정리를 완료했습니다.".to_string()),
+                                    status_after: Some(
+                                        tr("macOS cache & temp cleanup completed.", "macOS 캐시 및 임시 파일 정리를 완료했습니다.").to_string(),
+                                    ),
                                 }
                             } else {
                                 PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                                     script: "journalctl --vacuum-time=7d && apt-get clean".to_string(),
                                     privileged: true,
                                     reload_active_tab: true,
-                                    status_after: Some("저널 로그 및 APT 캐시 정리를 완료했습니다.".to_string()),
+                                    status_after: Some(
+                                        tr("Journal log & APT cache cleanup completed.", "저널 로그 및 APT 캐시 정리를 완료했습니다.").to_string(),
+                                    ),
                                 }))
                             };
                             self.apply_action(act, terminal);
+                        } else if selected == 13 {
+                            let sel = if is_ko() { 1 } else { 0 };
+                            self.modal = Some(Modal::Settings { selected: sel });
                         }
                     }
                     _ => {
                         self.modal = Some(Modal::QuickMenu { selected });
                     }
+                }
+            }
+            Modal::Settings { mut selected } => match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => {}
+                KeyCode::Up | KeyCode::Char('k') => {
+                    selected = selected.saturating_sub(1);
+                    self.modal = Some(Modal::Settings { selected });
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    if selected < 1 {
+                        selected += 1;
+                    }
+                    self.modal = Some(Modal::Settings { selected });
+                }
+                KeyCode::Char(' ') => {
+                    let lang = if selected == 1 { Lang::Ko } else { Lang::En };
+                    set_current_lang(lang);
+                    let _ = save_lang_to_config(lang);
+                    self.invalidate_active_tab();
+                    self.status_msg = if lang == Lang::Ko {
+                        "언어가 한국어로 변경 및 저장되었습니다.".to_string()
+                    } else {
+                        "Language switched to English and saved.".to_string()
+                    };
+                    self.modal = Some(Modal::Settings { selected });
+                }
+                KeyCode::Enter => {
+                    let lang = if selected == 1 { Lang::Ko } else { Lang::En };
+                    set_current_lang(lang);
+                    let _ = save_lang_to_config(lang);
+                    self.invalidate_active_tab();
+                    self.status_msg = if lang == Lang::Ko {
+                        "언어가 한국어로 변경 및 저장되었습니다.".to_string()
+                    } else {
+                        "Language switched to English and saved.".to_string()
+                    };
+                }
+                _ => {
+                    self.modal = Some(Modal::Settings { selected });
                 }
             }
             Modal::CleanupWizard {

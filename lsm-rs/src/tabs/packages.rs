@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sys::{command_exists, contains_ci, fit_width, is_macos, run_cmd, run_shell, shell_quote};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
 
@@ -353,38 +354,52 @@ impl PackagesTab {
 
         let reboot_needed = std::path::Path::new("/var/run/reboot-required").exists();
         let mode_str = match self.view_mode {
-            PkgViewMode::Upgradable => format!(
-                "[업데이트 가능 ({}개 / 보안 {}개)] (v: 설치됨 보기)",
-                self.items.len(),
-                self.sec_count
-            ),
-            PkgViewMode::Installed => format!(
-                "[설치된 패키지 (전체 {}개 중 상위)] (v: 업데이트 보기)",
-                self.total_installed
-            ),
+            PkgViewMode::Upgradable => {
+                if is_ko() {
+                    format!("[업데이트 가능 ({}개 / 보안 {}개)] (v: 설치됨 보기)", self.items.len(), self.sec_count)
+                } else {
+                    format!("[Upgradable ({} / Security {})] (v: Installed)", self.items.len(), self.sec_count)
+                }
+            }
+            PkgViewMode::Installed => {
+                if is_ko() {
+                    format!("[설치된 패키지 (전체 {}개 중 상위)] (v: 업데이트 보기)", self.total_installed)
+                } else {
+                    format!("[Installed Packages (top of {})] (v: Upgradable)", self.total_installed)
+                }
+            }
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(" 전체 설치: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                Span::raw(format!("{}개  │  ", self.total_installed)),
-                Span::styled("재부팅: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Installed: ", " 전체 설치: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::raw(if is_ko() {
+                    format!("{}개  │  ", self.total_installed)
+                } else {
+                    format!("{}  │  ", self.total_installed)
+                }),
+                Span::styled(tr("Reboot: ", "재부팅: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::styled(
-                    if reboot_needed { "⚠ 필요" } else { "불필요" },
+                    if reboot_needed { tr("⚠ Required", "⚠ 필요") } else { tr("Not needed", "불필요") },
                     Style::default().fg(if reboot_needed { Color::Red } else { Color::Green }),
                 ),
                 Span::raw(format!(
-                    "  │  검색: {}",
-                    if self.filter.is_empty() { "없음" } else { &self.filter }
+                    "  │  {}: {}",
+                    tr("Filter", "검색"),
+                    if self.filter.is_empty() { tr("None", "없음") } else { &self.filter }
                 )),
             ]),
             Line::from(vec![
-                Span::styled(" 조회 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" View Mode: ", " 조회 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::raw(mode_str),
             ]),
         ])
         .block(
             Block::default()
-                .title(format!(" 시스템 패키지 관리 ({}) ", self.manager.as_str()))
+                .title(if is_ko() {
+                    format!(" 시스템 패키지 관리 ({}) ", self.manager.as_str())
+                } else {
+                    format!(" System Package Manager ({}) ", self.manager.as_str())
+                })
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -420,7 +435,13 @@ impl PackagesTab {
             ],
         )
         .header(
-            Row::new(vec!["패키지명", "현재 버전", "새 버전", "ARCH", "저장소/설명"])
+            Row::new(vec![
+                tr("PACKAGE", "패키지명"),
+                tr("CURRENT", "현재 버전"),
+                tr("NEW", "새 버전"),
+                tr("TYPE/ARCH", "구분/ARCH"),
+                tr("REPO / SUMMARY", "저장소/설명"),
+            ])
                 .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         )
         .block(

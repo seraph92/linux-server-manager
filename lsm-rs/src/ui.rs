@@ -8,6 +8,7 @@ use unicode_width::UnicodeWidthStr;
 
 use crate::app::{App, Modal};
 use crate::cleanup::RiskLevel;
+use crate::i18n::{current_lang, is_ko, tr, Lang};
 use crate::sys::{fit_width, format_bytes, hostname, is_macos, now_hms};
 use crate::tabs::Tab;
 
@@ -52,32 +53,45 @@ pub fn draw_ui(f: &mut Frame, app: &mut App) {
 
 fn draw_top_header(f: &mut Frame, area: Rect, app: &mut App) {
     let title = if is_macos() {
-        " MSM (macOS Server Manager - Rust) "
+        " MSM (macOS Server Manager) "
     } else {
-        " LSM (Linux Server Manager - Rust) "
+        " LSM (Linux Server Manager) "
     };
     let host = hostname();
     let now = now_hms();
     let sudo_ok = app.sudo.cached_has_access();
     let sudo_label = if sudo_ok {
-        " 🔓 sudo 인증됨 "
+        tr(" 🔓 sudo OK ", " 🔓 sudo 인증됨 ")
     } else {
-        " 🔒 sudo 미인증([A]클릭) "
+        tr(" 🔒 sudo ([A]) ", " 🔒 sudo 미인증([A]) ")
     };
     let sudo_style = if sudo_ok {
         Style::default().fg(Color::Green).bg(Color::Rgb(40, 40, 45)).add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Color::Yellow).bg(Color::Rgb(40, 40, 45)).add_modifier(Modifier::BOLD)
     };
+    let settings_label = tr(" ⚙ Settings([O]) ", " ⚙ 설정([O]) ");
 
-    let left_txt = format!("{} │ 호스트: {} │ ", title, host);
-    let left_w = left_txt.width() as u16;
+    let host_part = if is_ko() {
+        format!("│ 호스트: {} │ ", host)
+    } else {
+        format!("│ Host: {} │ ", host)
+    };
+    let left_w = (title.width() + host_part.width()) as u16;
     let badge_w = sudo_label.width() as u16;
+    let sep_w = 3u16; // " │ "
+    let set_w = settings_label.width() as u16;
 
     app.hit_map.sudo_badge = Some(Rect {
         x: area.x.saturating_add(left_w),
         y: area.y,
         width: badge_w,
+        height: 1,
+    });
+    app.hit_map.settings_badge = Some(Rect {
+        x: area.x.saturating_add(left_w + badge_w + sep_w),
+        y: area.y,
+        width: set_w,
         height: 1,
     });
 
@@ -90,10 +104,15 @@ fn draw_top_header(f: &mut Frame, area: Rect, app: &mut App) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(
-            format!("│ 호스트: {} │ ", host),
+            host_part,
             Style::default().fg(Color::White).bg(Color::Rgb(36, 36, 42)),
         ),
         Span::styled(sudo_label, sudo_style),
+        Span::styled(" │ ", Style::default().fg(Color::Gray).bg(Color::Rgb(36, 36, 42))),
+        Span::styled(
+            settings_label,
+            Style::default().fg(Color::Cyan).bg(Color::Rgb(48, 48, 56)).add_modifier(Modifier::BOLD),
+        ),
         Span::styled(
             format!(" │ {}", now),
             Style::default().fg(Color::Gray).bg(Color::Rgb(36, 36, 42)),
@@ -153,7 +172,7 @@ fn draw_tab_bar(f: &mut Frame, area: Rect, app: &mut App) {
 
 fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
     let status = Line::from(vec![
-        Span::styled(" 상태: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(tr(" Status: ", " 상태: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         Span::styled(&app.status_msg, Style::default().fg(Color::Yellow)),
     ]);
     f.render_widget(
@@ -162,27 +181,29 @@ fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
     );
 
     let tab_hints = match app.active_tab {
-        Tab::Overview => "[c]CPU상세 [v]GPU상세 [r]새로고침",
-        Tab::Services => "[↑/↓]이동 [p/v]모드전환 [/]검색 [s/x/r]제어 [t/K]시그널 [Enter]상세",
-        Tab::Logs => "[s/←/→]소스변경 [↑/↓]스크롤 [/]검색 [u]유닛 [f]Follow [b]최신",
-        Tab::Network => "[↑/↓]이동 [/]검색 [w]방화벽규칙 [t]방화벽토글 [c/Enter]상세",
-        Tab::Docker => "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리",
-        Tab::Packages => "[↑/↓]이동 [v]모드 [/]검색 [u]갱신 [U]전체업그레이드 [s]업데이트 [i/x/a]",
-        Tab::Security => "[u]로그인이력 [f]SUID감사 [w]리포트저장 [r]재점검",
-        Tab::Storage => "[↑/↓]이동 [w]용량확보 [U]앱삭제 [D]중복파일 [Enter/u]진입/상위 [p]경로 [v]대용량",
-        Tab::Scheduler => "[↑/↓]이동 [v]모드 [a]추가 [x]삭제 [t]테스트 [E]편집 [Enter]상세",
-        Tab::Hardware => "[↑/↓]이동 [v]필터 [Enter]상세 [s]SMART [p]H/W스펙 [c]CPU [l]USB로그",
+        Tab::Overview => tr("[c]CPU [v]GPU [r]Refresh", "[c]CPU상세 [v]GPU상세 [r]새로고침"),
+        Tab::Services => tr("[↑/↓]Move [p/v]Mode [/]Filter [s/x/r]Svc [t/K]Kill [Enter]Info", "[↑/↓]이동 [p/v]모드전환 [/]검색 [s/x/r]제어 [t/K]시그널 [Enter]상세"),
+        Tab::Logs => tr("[s/←/→]Source [↑/↓]Scroll [/]Filter [u]Unit [f]Follow [b]Latest", "[s/←/→]소스변경 [↑/↓]스크롤 [/]검색 [u]유닛 [f]Follow [b]최신"),
+        Tab::Network => tr("[↑/↓]Move [/]Filter [w]FW Rules [t]FW Toggle [c/Enter]Active", "[↑/↓]이동 [/]검색 [w]방화벽규칙 [t]방화벽토글 [c/Enter]상세"),
+        Tab::Docker => tr("[↑/↓]Move [s/x/r]Ctrl [l]Logs [e]Shell [i/Enter]Stats [P]Prune", "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리"),
+        Tab::Packages => tr("[↑/↓]Move [v]Mode [/]Filter [u]Update [U]UpgradeAll [s]Upgrade [i/x/a]", "[↑/↓]이동 [v]모드 [/]검색 [u]갱신 [U]전체업그레이드 [s]업데이트 [i/x/a]"),
+        Tab::Security => tr("[u]LoginHist [f]SUID Audit [w]Export [r]Recheck", "[u]로그인이력 [f]SUID감사 [w]리포트저장 [r]재점검"),
+        Tab::Storage => tr("[↑/↓]Move [w]Clean [U]Apps [D]Dups [Enter/u]Nav [p]Path [v]Files", "[↑/↓]이동 [w]용량확보 [U]앱삭제 [D]중복파일 [Enter/u]진입/상위 [p]경로 [v]대용량"),
+        Tab::Scheduler => tr("[↑/↓]Move [v]Mode [a]Add [x]Del [t]Test [E]Edit [Enter]Info", "[↑/↓]이동 [v]모드 [a]추가 [x]삭제 [t]테스트 [E]편집 [Enter]상세"),
+        Tab::Hardware => tr("[↑/↓]Move [v]Filter [Enter]Info [s]SMART [p]HW [c]CPU [l]USBLog", "[↑/↓]이동 [v]필터 [Enter]상세 [s]SMART [p]H/W스펙 [c]CPU [l]USB로그"),
     };
 
     let help = Line::from(vec![
         Span::styled(" [1-9,0/Tab]", Style::default().fg(Color::Cyan)),
-        Span::raw("탭전환 "),
+        Span::raw(tr("Tabs ", "탭전환 ")),
+        Span::styled("[O]", Style::default().fg(Color::Cyan)),
+        Span::raw(tr("Lang ", "언어 ")),
         Span::styled("[A]", Style::default().fg(Color::Cyan)),
         Span::raw("sudo "),
         Span::styled("[g]", Style::default().fg(Color::Cyan)),
-        Span::raw("빠른메뉴 "),
+        Span::raw(tr("Menu ", "메뉴 ")),
         Span::styled("[q]", Style::default().fg(Color::Cyan)),
-        Span::raw("종료 │ "),
+        Span::raw(tr("Quit │ ", "종료 │ ")),
         Span::styled(tab_hints, Style::default().fg(Color::White)),
     ]);
     f.render_widget(
@@ -201,16 +222,16 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 Line::from(Span::styled(prompt, Style::default().fg(Color::Yellow))),
                 Line::from(""),
                 Line::from(vec![
-                    Span::styled(" 비밀번호: ", Style::default().fg(Color::Cyan)),
+                    Span::styled(tr(" Password: ", " 비밀번호: "), Style::default().fg(Color::Cyan)),
                     Span::styled(format!("{}█", masked), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
                 ]),
                 Line::from(""),
-                Line::from(Span::styled(" [Enter] 확인  │  [ESC] 취소", Style::default().fg(Color::DarkGray))),
+                Line::from(Span::styled(tr(" [Enter] Confirm  │  [ESC] Cancel", " [Enter] 확인  │  [ESC] 취소"), Style::default().fg(Color::DarkGray))),
             ];
             f.render_widget(
                 Paragraph::new(body).wrap(Wrap { trim: false }).block(
                     Block::default()
-                        .title(" 관리자(sudo) 인증 ")
+                        .title(tr(" Administrator (sudo) Authentication ", " 관리자(sudo) 인증 "))
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Yellow)),
                 ),
@@ -228,12 +249,12 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                     Span::styled(format!("{}█", value), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
                 ]),
                 Line::from(""),
-                Line::from(Span::styled(" [Enter] 적용  │  [ESC] 취소", Style::default().fg(Color::DarkGray))),
+                Line::from(Span::styled(tr(" [Enter] Apply  │  [ESC] Cancel", " [Enter] 적용  │  [ESC] 취소"), Style::default().fg(Color::DarkGray))),
             ];
             f.render_widget(
                 Paragraph::new(body).wrap(Wrap { trim: false }).block(
                     Block::default()
-                        .title(" 입력 프롬프트 ")
+                        .title(tr(" Input Prompt ", " 입력 프롬프트 "))
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 ),
@@ -246,12 +267,12 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let body = vec![
                 Line::from(Span::styled(message, Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))),
                 Line::from(""),
-                Line::from(Span::styled(" [Y / Enter] 예 (실행)   │   [N / ESC] 아니오 (취소)", Style::default().fg(Color::White))),
+                Line::from(Span::styled(tr(" [Y / Enter] Yes (Run)   │   [N / ESC] No (Cancel)", " [Y / Enter] 예 (실행)   │   [N / ESC] 아니오 (취소)"), Style::default().fg(Color::White))),
             ];
             f.render_widget(
                 Paragraph::new(body).wrap(Wrap { trim: false }).block(
                     Block::default()
-                        .title(" 작업 확인 ")
+                        .title(tr(" Confirm Action ", " 작업 확인 "))
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Yellow)),
                 ),
@@ -259,23 +280,43 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             );
         }
         Modal::QuickMenu { selected } => {
-            let popup = centered_rect(65, 65, area);
+            let popup = centered_rect(65, 68, area);
             f.render_widget(Clear, popup);
-            let items_txt = [
-                "1. 대시보드 (CPU / 메모리 / GPU / 디스크 I/O / 네트워크)",
-                "2. 서비스 및 프로세스 제어",
-                "3. 실시간 로그 뷰어 및 검색",
-                "4. 네트워크 열린 포트 및 방화벽 관리",
-                "5. Docker 컨테이너 조회 및 제어",
-                "6. 시스템 패키지 업데이트 및 설치/삭제",
-                "7. 시스템 보안 감사 및 취약점 점검",
-                "8. 스토리지 심층 분석 & 디스크 용량 정리",
-                "9. 스케줄러 관리 (Crontab / Timers / launchd)",
-                "0. 물리 디스크(HDD/SSD/SMART) 및 USB 디바이스",
-                "★ 관리자(sudo) 비밀번호 입력 및 권한 활성화",
-                "★ 전체 패키지 인덱스 갱신 및 일괄 업그레이드",
-                "★ 로그 및 캐시 원클릭 정리",
-            ];
+            let items_txt = if is_ko() {
+                [
+                    "1. 대시보드 (CPU / 메모리 / GPU / 디스크 I/O / 네트워크)",
+                    "2. 서비스 및 프로세스 제어",
+                    "3. 실시간 로그 뷰어 및 검색",
+                    "4. 네트워크 열린 포트 및 방화벽 관리",
+                    "5. Docker 컨테이너 조회 및 제어",
+                    "6. 시스템 패키지 업데이트 및 설치/삭제",
+                    "7. 시스템 보안 감사 및 취약점 점검",
+                    "8. 스토리지 심층 분석 & 디스크 용량 정리",
+                    "9. 스케줄러 관리 (Crontab / Timers / launchd)",
+                    "0. 물리 디스크(HDD/SSD/SMART) 및 USB 디바이스",
+                    "★ 관리자(sudo) 비밀번호 입력 및 권한 활성화",
+                    "★ 전체 패키지 인덱스 갱신 및 일괄 업그레이드",
+                    "★ 로그 및 캐시 원클릭 정리",
+                    "⚙ 설정 / 언어 변경 (English / 한국어)",
+                ]
+            } else {
+                [
+                    "1. Overview (CPU / RAM / GPU / Disk I/O / Network)",
+                    "2. Services & Processes Control",
+                    "3. Real-Time Log Viewer & Search",
+                    "4. Listening Ports & Firewall Management",
+                    "5. Docker Containers & Images",
+                    "6. System Packages (Homebrew / APT / DNF)",
+                    "7. Security Audit & Hardening Score",
+                    "8. Storage Deep Analyzer & Cleanup Wizard",
+                    "9. Scheduler (Crontab / Timers / launchd)",
+                    "0. Physical Disks (SMART) & USB Devices",
+                    "★ Authenticate Administrator (sudo) Password",
+                    "★ Refresh Index & Upgrade All Packages",
+                    "★ One-Click Log & Cache Cleanup",
+                    "⚙ Settings / Language (English / 한국어)",
+                ]
+            };
             let list_items: Vec<ListItem> = items_txt
                 .iter()
                 .map(|t| ListItem::new(format!(" {}", t)))
@@ -283,7 +324,10 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let list = List::new(list_items)
                 .block(
                     Block::default()
-                        .title(" LSM/MSM 빠른 작업 메뉴 (↑/↓ 이동, Enter 선택, ESC 닫기) ")
+                        .title(tr(
+                            " LSM/MSM Quick Menu (↑/↓ Move, Enter Select, ESC Close) ",
+                            " LSM/MSM 빠른 작업 메뉴 (↑/↓ 이동, Enter 선택, ESC 닫기) ",
+                        ))
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 )
@@ -298,6 +342,61 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             state.select(Some(*selected));
             f.render_stateful_widget(list, popup, &mut state);
         }
+        Modal::Settings { selected } => {
+            let popup = centered_rect(56, 36, area);
+            f.render_widget(Clear, popup);
+            let chunks = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([Constraint::Min(4), Constraint::Length(3)])
+                .split(popup);
+
+            let cur = current_lang();
+            let langs = [Lang::En, Lang::Ko];
+            let list_items: Vec<ListItem> = langs
+                .iter()
+                .map(|&l| {
+                    let mark = if cur == l { "●" } else { "○" };
+                    ListItem::new(format!(" {}  {}", mark, l.display_name()))
+                })
+                .collect();
+            let list = List::new(list_items)
+                .block(
+                    Block::default()
+                        .title(tr(
+                            " ⚙ Settings — UI Language ",
+                            " ⚙ 설정 — 화면 언어 (Language) ",
+                        ))
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::Cyan)),
+                )
+                .highlight_style(
+                    Style::default()
+                        .bg(Color::Rgb(0, 120, 180))
+                        .fg(Color::White)
+                        .add_modifier(Modifier::BOLD),
+                )
+                .highlight_symbol("▶ ");
+            let mut state = ListState::default();
+            state.select(Some(*selected));
+            f.render_stateful_widget(list, chunks[0], &mut state);
+
+            f.render_widget(
+                Paragraph::new(Line::from(vec![
+                    Span::styled(" [↑/↓]", Style::default().fg(Color::Cyan)),
+                    Span::raw(tr("Select ", "선택 ")),
+                    Span::styled("[Space/Enter]", Style::default().fg(Color::Cyan)),
+                    Span::raw(tr("Apply & Save ", "적용 및 저장 ")),
+                    Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
+                    Span::raw(tr("Close", "닫기")),
+                ]))
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .border_style(Style::default().fg(Color::DarkGray)),
+                ),
+                chunks[1],
+            );
+        }
         Modal::Detail { title, lines, scroll } => {
             let popup = centered_rect(86, 82, area);
             f.render_widget(Clear, popup);
@@ -309,7 +408,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             f.render_widget(
                 Paragraph::new(slice).block(
                     Block::default()
-                        .title(format!(" {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter 닫기) ", title))
+                        .title(if is_ko() {
+                            format!(" {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter 닫기) ", title)
+                        } else {
+                            format!(" {} (↑/↓/PgUp/PgDn Scroll, ESC/Enter Close) ", title)
+                        })
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 ),
@@ -337,20 +440,23 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
                         ),
                         Span::styled(
-                            "정리 가능한 캐시, 로그, 임시 파일 및 스냅샷 용량을 스캔하고 있습니다...",
+                            tr(
+                                "Scanning reclaimable caches, logs, temp files & snapshots...",
+                                "정리 가능한 캐시, 로그, 임시 파일 및 스냅샷 용량을 스캔하고 있습니다...",
+                            ),
                             Style::default().fg(Color::Yellow),
                         ),
                     ]),
                     Line::from(""),
                     Line::from(Span::styled(
-                        "   [ESC] 취소",
+                        tr("   [ESC] Cancel", "   [ESC] 취소"),
                         Style::default().fg(Color::DarkGray),
                     )),
                 ];
                 f.render_widget(
                     Paragraph::new(body).block(
                         Block::default()
-                            .title(" 🧹 디스크 용량 확보 마법사 (Cleanup Wizard) ")
+                            .title(tr(" 🧹 Disk Cleanup Wizard ", " 🧹 디스크 용량 확보 마법사 (Cleanup Wizard) "))
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Cyan)),
                     ),
@@ -373,9 +479,9 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 .map(|it| {
                     let check = if it.selected { "[x]" } else { "[ ]" };
                     let (badge, b_col) = match it.risk {
-                        RiskLevel::Safe => ("[안전]", Color::Green),
-                        RiskLevel::Confirm => ("[확인]", Color::Yellow),
-                        RiskLevel::Caution => ("[주의]", Color::Red),
+                        RiskLevel::Safe => (tr("[Safe]", "[안전]"), Color::Green),
+                        RiskLevel::Confirm => (tr("[Ask] ", "[확인]"), Color::Yellow),
+                        RiskLevel::Caution => (tr("[Warn]", "[주의]"), Color::Red),
                     };
                     let sz_txt = if it.size_bytes > 0 {
                         format_bytes(it.size_bytes)
@@ -396,7 +502,10 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let list = List::new(list_items)
                 .block(
                     Block::default()
-                        .title(" 🧹 디스크 용량 확보 마법사 (체크 후 Enter로 정리) ")
+                        .title(tr(
+                            " 🧹 Disk Cleanup Wizard (Select with Space, Enter to Clean) ",
+                            " 🧹 디스크 용량 확보 마법사 (체크 후 Enter로 정리) ",
+                        ))
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 )
@@ -429,20 +538,24 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let selected_cnt = items.iter().filter(|i| i.selected).count();
             let footer = Paragraph::new(Line::from(vec![
                 Span::styled(
-                    format!(" 선택: {}건 (약 {}) ", selected_cnt, format_bytes(selected_bytes)),
+                    if is_ko() {
+                        format!(" 선택: {}건 (약 {}) ", selected_cnt, format_bytes(selected_bytes))
+                    } else {
+                        format!(" Selected: {} (~{}) ", selected_cnt, format_bytes(selected_bytes))
+                    },
                     Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
                 ),
                 Span::raw("│ "),
                 Span::styled("[Space]", Style::default().fg(Color::Cyan)),
-                Span::raw("선택 "),
+                Span::raw(tr("Toggle ", "선택 ")),
                 Span::styled("[d]", Style::default().fg(Color::Cyan)),
-                Span::raw("대상미리보기 "),
+                Span::raw(tr("Preview ", "대상미리보기 ")),
                 Span::styled("[a]", Style::default().fg(Color::Cyan)),
-                Span::raw("안전전체 "),
+                Span::raw(tr("AllSafe ", "안전전체 ")),
                 Span::styled("[Enter]", Style::default().fg(Color::Cyan)),
-                Span::raw("실행 "),
+                Span::raw(tr("Clean ", "실행 ")),
                 Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
-                Span::raw("닫기"),
+                Span::raw(tr("Close", "닫기")),
             ]))
             .block(
                 Block::default()
@@ -462,7 +575,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 f.render_widget(
                     Paragraph::new(slice).block(
                         Block::default()
-                            .title(format!(" 대상 미리보기: {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter/d 닫기) ", pv_title))
+                            .title(if is_ko() {
+                                format!(" 대상 미리보기: {} (↑/↓/PgUp/PgDn 스크롤, ESC/Enter/d 닫기) ", pv_title)
+                            } else {
+                                format!(" Target Preview: {} (↑/↓/PgUp/PgDn Scroll, ESC/Enter/d Close) ", pv_title)
+                            })
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Yellow)),
                     ),
@@ -488,12 +605,18 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                         Line::from(""),
                         Line::from(vec![
                             Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan)),
-                            Span::styled("설치된 앱(.app) 및 연관 Library 파일 용량을 스캔 중입니다...", Style::default().fg(Color::Yellow)),
+                            Span::styled(
+                                tr(
+                                    "Scanning installed apps (.app) and related ~/Library files...",
+                                    "설치된 앱(.app) 및 연관 Library 파일 용량을 스캔 중입니다...",
+                                ),
+                                Style::default().fg(Color::Yellow),
+                            ),
                         ]),
                     ])
                     .block(
                         Block::default()
-                            .title(" 🗑  앱 완전 삭제기 (Smart App Uninstaller) ")
+                            .title(tr(" 🗑  Smart App Uninstaller ", " 🗑  앱 완전 삭제기 (Smart App Uninstaller) "))
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Cyan)),
                     ),
@@ -515,7 +638,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                         Span::raw(format!(" {} ", fit_width(&a.name, 28))),
                         Span::styled(format!("{:>10} ", format_bytes(a.total_bytes)), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                         Span::styled(
-                            format!("(본체 {} + 연관 {}개 {})", format_bytes(a.app_bytes), a.related_paths.len(), format_bytes(rel_sz)),
+                            if is_ko() {
+                                format!("(본체 {} + 연관 {}개 {})", format_bytes(a.app_bytes), a.related_paths.len(), format_bytes(rel_sz))
+                            } else {
+                                format!("(App {} + {} related {})", format_bytes(a.app_bytes), a.related_paths.len(), format_bytes(rel_sz))
+                            },
                             Style::default().fg(Color::Gray),
                         ),
                     ]))
@@ -525,7 +652,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let list = List::new(list_items)
                 .block(
                     Block::default()
-                        .title(format!(" 🗑  앱 완전 삭제기 (총 {}개 앱, 용량순) ", apps.len()))
+                        .title(if is_ko() {
+                            format!(" 🗑  앱 완전 삭제기 (총 {}개 앱, 용량순) ", apps.len())
+                        } else {
+                            format!(" 🗑  Smart App Uninstaller ({} apps, by size) ", apps.len())
+                        })
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 )
@@ -545,13 +676,13 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             f.render_widget(
                 Paragraph::new(Line::from(vec![
                     Span::styled(" [↑/↓]", Style::default().fg(Color::Cyan)),
-                    Span::raw("이동 "),
+                    Span::raw(tr("Move ", "이동 ")),
                     Span::styled("[d]", Style::default().fg(Color::Cyan)),
-                    Span::raw("연관파일미리보기 "),
+                    Span::raw(tr("RelatedFiles ", "연관파일미리보기 ")),
                     Span::styled("[Enter]", Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
-                    Span::raw("완전삭제 "),
+                    Span::raw(tr("Uninstall ", "완전삭제 ")),
                     Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
-                    Span::raw("닫기"),
+                    Span::raw(tr("Close", "닫기")),
                 ]))
                 .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray))),
                 chunks[1],
@@ -564,7 +695,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 f.render_widget(
                     Paragraph::new(slice).block(
                         Block::default()
-                            .title(format!(" 연관 삭제 경로: {} (ESC/d 닫기) ", pv_title))
+                            .title(if is_ko() {
+                                format!(" 연관 삭제 경로: {} (ESC/d 닫기) ", pv_title)
+                            } else {
+                                format!(" Related Paths: {} (ESC/d Close) ", pv_title)
+                            })
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Yellow)),
                     ),
@@ -590,12 +725,18 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                         Line::from(""),
                         Line::from(vec![
                             Span::styled(format!(" {} ", spin), Style::default().fg(Color::Cyan)),
-                            Span::styled("~/Downloads, ~/Documents, ~/Desktop 내 중복 파일(SHA-256)을 스캔 중입니다...", Style::default().fg(Color::Yellow)),
+                            Span::styled(
+                                tr(
+                                    "Scanning ~/Downloads, ~/Documents, ~/Desktop for duplicate files (SHA-256)...",
+                                    "~/Downloads, ~/Documents, ~/Desktop 내 중복 파일(SHA-256)을 스캔 중입니다...",
+                                ),
+                                Style::default().fg(Color::Yellow),
+                            ),
                         ]),
                     ])
                     .block(
                         Block::default()
-                            .title(" 📑 중복 파일 탐지기 (Duplicate Finder) ")
+                            .title(tr(" 📑 Duplicate Finder ", " 📑 중복 파일 탐지기 (Duplicate Finder) "))
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Cyan)),
                     ),
@@ -610,7 +751,10 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 .split(popup);
 
             let list_items: Vec<ListItem> = if groups.is_empty() {
-                vec![ListItem::new(" 1MB 이상 중복 파일이 발견되지 않았습니다.")]
+                vec![ListItem::new(tr(
+                    " No duplicate files >= 1MB found.",
+                    " 1MB 이상 중복 파일이 발견되지 않았습니다.",
+                ))]
             } else {
                 groups
                     .iter()
@@ -625,7 +769,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                         ListItem::new(Line::from(vec![
                             Span::raw(format!(" {} ", check)),
                             Span::styled(format!("{:>10} ", format_bytes(g.wasted_bytes())), Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
-                            Span::raw(format!("({}개 동일, 각 {})  {}", g.paths.len(), format_bytes(g.file_size), fit_width(first_name, 34))),
+                            Span::raw(if is_ko() {
+                                format!("({}개 동일, 각 {})  {}", g.paths.len(), format_bytes(g.file_size), fit_width(first_name, 34))
+                            } else {
+                                format!("({} copies, {} each)  {}", g.paths.len(), format_bytes(g.file_size), fit_width(first_name, 34))
+                            }),
                         ]))
                     })
                     .collect()
@@ -634,7 +782,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let list = List::new(list_items)
                 .block(
                     Block::default()
-                        .title(format!(" 📑 중복 파일 탐지기 (총 {}개 그룹, 각 그룹 원본 1개 보존) ", groups.len()))
+                        .title(if is_ko() {
+                            format!(" 📑 중복 파일 탐지기 (총 {}개 그룹, 각 그룹 원본 1개 보존) ", groups.len())
+                        } else {
+                            format!(" 📑 Duplicate Finder ({} groups, 1 original preserved each) ", groups.len())
+                        })
                         .borders(Borders::ALL)
                         .border_style(Style::default().fg(Color::Cyan)),
                 )
@@ -655,16 +807,23 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
             let sel_cnt = groups.iter().filter(|g| g.selected).count();
             f.render_widget(
                 Paragraph::new(Line::from(vec![
-                    Span::styled(format!(" 선택: {}그룹 (절약 {}) ", sel_cnt, format_bytes(sel_bytes)), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        if is_ko() {
+                            format!(" 선택: {}그룹 (절약 {}) ", sel_cnt, format_bytes(sel_bytes))
+                        } else {
+                            format!(" Selected: {} groups (save {}) ", sel_cnt, format_bytes(sel_bytes))
+                        },
+                        Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw("│ "),
                     Span::styled("[Space]", Style::default().fg(Color::Cyan)),
-                    Span::raw("선택 "),
+                    Span::raw(tr("Toggle ", "선택 ")),
                     Span::styled("[d]", Style::default().fg(Color::Cyan)),
-                    Span::raw("경로미리보기 "),
+                    Span::raw(tr("Paths ", "경로미리보기 ")),
                     Span::styled("[Enter]", Style::default().fg(Color::Cyan)),
-                    Span::raw("사본삭제 "),
+                    Span::raw(tr("DeleteCopies ", "사본삭제 ")),
                     Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
-                    Span::raw("닫기"),
+                    Span::raw(tr("Close", "닫기")),
                 ]))
                 .block(Block::default().borders(Borders::ALL).border_style(Style::default().fg(Color::DarkGray))),
                 chunks[1],
@@ -677,7 +836,11 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                 f.render_widget(
                     Paragraph::new(slice).block(
                         Block::default()
-                            .title(format!(" {} (ESC/d 닫기) ", pv_title))
+                            .title(if is_ko() {
+                                format!(" {} (ESC/d 닫기) ", pv_title)
+                            } else {
+                                format!(" {} (ESC/d Close) ", pv_title)
+                            })
                             .borders(Borders::ALL)
                             .border_style(Style::default().fg(Color::Yellow)),
                     ),

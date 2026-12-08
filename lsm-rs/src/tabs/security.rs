@@ -7,6 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Gauge, Paragraph};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sys::{contains_ci, hostname, is_macos, run_cmd, run_shell};
 use crate::tabs::{PendingAction, TabNavKey};
 
@@ -313,10 +314,11 @@ impl SecurityTab {
             Color::Red
         };
         let gauge_block = Block::default()
-            .title(format!(
-                " 시스템 보안 감사 및 취약점 점검 (점수: {}/100, 점검시각: {}) ",
-                self.score, self.checked_at
-            ))
+            .title(if is_ko() {
+                format!(" 시스템 보안 감사 및 취약점 점검 (점수: {}/100, 점검시각: {}) ", self.score, self.checked_at)
+            } else {
+                format!(" System Security Audit & Hardening (Score: {}/100, Checked: {}) ", self.score, self.checked_at)
+            })
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray));
         let inner = gauge_block.inner(chunks[0]);
@@ -324,7 +326,11 @@ impl SecurityTab {
         let g = Gauge::default()
             .gauge_style(Style::default().fg(score_col).bg(Color::DarkGray))
             .percent(self.score.min(100))
-            .label(format!("종합 보안 지수: {} / 100", self.score));
+            .label(if is_ko() {
+                format!("종합 보안 지수: {} / 100", self.score)
+            } else {
+                format!("Overall Security Score: {} / 100", self.score)
+            });
         f.render_widget(g, inner);
 
         let lines: Vec<Line> = self
@@ -332,10 +338,10 @@ impl SecurityTab {
             .iter()
             .map(|item| {
                 let (badge, col) = match item.level {
-                    FindingLevel::Ok => ("[양호]", Color::Green),
-                    FindingLevel::Warn => ("[주의]", Color::Yellow),
-                    FindingLevel::Crit => ("[취약]", Color::Red),
-                    FindingLevel::Info => ("[정보]", Color::Cyan),
+                    FindingLevel::Ok => (tr("[OK]  ", "[양호]"), Color::Green),
+                    FindingLevel::Warn => (tr("[WARN]", "[주의]"), Color::Yellow),
+                    FindingLevel::Crit => (tr("[CRIT]", "[취약]"), Color::Red),
+                    FindingLevel::Info => (tr("[INFO]", "[정보]"), Color::Cyan),
                 };
                 Line::from(vec![
                     Span::raw(" • "),
@@ -347,7 +353,7 @@ impl SecurityTab {
         f.render_widget(
             Paragraph::new(lines).block(
                 Block::default()
-                    .title(" 점검 항목 상세 ")
+                    .title(tr(" Audit Findings ", " 점검 항목 상세 "))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -356,7 +362,7 @@ impl SecurityTab {
 
         let sess_lines: Vec<Line> = if self.active_sessions.is_empty() {
             vec![Line::from(Span::styled(
-                " (현재 활성화된 로그인 세션이 없습니다)",
+                tr(" (No active TTY/PTS login sessions)", " (현재 활성화된 로그인 세션이 없습니다)"),
                 Style::default().fg(Color::DarkGray),
             ))]
         } else {
@@ -368,7 +374,7 @@ impl SecurityTab {
         f.render_widget(
             Paragraph::new(sess_lines).block(
                 Block::default()
-                    .title(" 현재 접속 중인 세션 (Active Sessions) ")
+                    .title(tr(" Active Sessions ", " 현재 접속 중인 세션 (Active Sessions) "))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),

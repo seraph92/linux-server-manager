@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime};
 
 use sysinfo::Disks;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{command_exists, fit_width, format_bytes, is_macos, run_cmd, run_cmd_ok, run_shell, shell_quote};
 
@@ -23,9 +24,9 @@ pub enum RiskLevel {
 impl RiskLevel {
     pub fn badge(self) -> &'static str {
         match self {
-            RiskLevel::Safe => "[안전]",
-            RiskLevel::Confirm => "[확인]",
-            RiskLevel::Caution => "[주의]",
+            RiskLevel::Safe => tr("[Safe]", "[안전]"),
+            RiskLevel::Confirm => tr("[Ask] ", "[확인]"),
+            RiskLevel::Caution => tr("[Warn]", "[주의]"),
         }
     }
 }
@@ -885,14 +886,17 @@ pub fn format_report_text(report: &CleanupReport) -> String {
 
 /// CLI `lsm-rs clean [--dry-run] [--verbose]` 실행기
 pub fn run_clean_cli(dry_run: bool, verbose: bool) {
-    println!("━━ 디스크 용량 확보 가능 항목 스캔 중... ━━");
+    println!("{}", tr("━━ Scanning reclaimable disk space... ━━", "━━ 디스크 용량 확보 가능 항목 스캔 중... ━━"));
     let mut items = scan_cleanup_items();
     let mut safe_total = 0u64;
     let mut all_total = 0u64;
 
     println!(
         "\n{:<4} {:<8} {:<44} {:>12}",
-        "선택", "등급", "정리 항목", "예상 용량"
+        tr("Sel", "선택"),
+        tr("Risk", "등급"),
+        tr("Cleanup Item", "정리 항목"),
+        tr("Est. Size", "예상 용량")
     );
     println!("{}", "─".repeat(74));
 
@@ -928,14 +932,32 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
 
     println!("{}", "─".repeat(74));
     println!(
-        "기본 선택([안전]) 예상 확보: {}  │  전체 측정 합계: {}  │  현재 여유: {}",
-        format_bytes(safe_total),
-        format_bytes(all_total),
-        format_bytes(root_free_bytes())
+        "{}",
+        if is_ko() {
+            format!(
+                "기본 선택([안전]) 예상 확보: {}  │  전체 측정 합계: {}  │  현재 여유: {}",
+                format_bytes(safe_total),
+                format_bytes(all_total),
+                format_bytes(root_free_bytes())
+            )
+        } else {
+            format!(
+                "Default ([Safe]) Reclaimable: {}  │  Total Scanned: {}  │  Current Free: {}",
+                format_bytes(safe_total),
+                format_bytes(all_total),
+                format_bytes(root_free_bytes())
+            )
+        }
     );
 
     if dry_run {
-        println!("\n(--dry-run 모드: 실제 삭제는 수행하지 않았습니다. 세부 목록은 `-v`, 대화형 정리는 `lsm-rs --tab 8` 후 [w]→[d] 키를 사용하세요.)");
+        println!(
+            "\n{}",
+            tr(
+                "(--dry-run mode: nothing deleted. Pass `-v` for target lists, or press [w]→[d] in `lsm-rs --tab 8`.)",
+                "(--dry-run 모드: 실제 삭제는 수행하지 않았습니다. 세부 목록은 `-v`, 대화형 정리는 `lsm-rs --tab 8` 후 [w]→[d] 키를 사용하세요.)"
+            )
+        );
         return;
     }
 

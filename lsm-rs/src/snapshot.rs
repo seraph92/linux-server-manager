@@ -51,5 +51,22 @@ pub fn run_subcommand(cmd: SubCmd) {
         SubCmd::Clean { dry_run, verbose } => crate::cleanup::run_clean_cli(dry_run, verbose),
         SubCmd::Apps => crate::uninstaller::run_apps_cli(),
         SubCmd::Duplicates => crate::duplicates::run_duplicates_cli(),
+        SubCmd::Config { lang } => {
+            if let Some(code) = lang {
+                if let Some(l) = crate::i18n::Lang::from_str_code(&code) {
+                    crate::i18n::set_current_lang(l);
+                    match crate::i18n::save_lang_to_config(l) {
+                        Ok(_) => println!("Saved default language: {}", l.display_name()),
+                        Err(e) => eprintln!("Failed to save config: {}", e),
+                    }
+                }
+            } else {
+                let cur = crate::i18n::current_lang();
+                println!("Current language : {}", cur.display_name());
+                if let Some(p) = crate::i18n::config_file_path() {
+                    println!("Config file      : {}", p.display());
+                }
+            }
+        }
     }
 }

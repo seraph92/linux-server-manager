@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{contains_ci, fit_width, is_macos, run_cmd, run_shell, shell_quote};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
@@ -297,32 +298,38 @@ impl ServicesTab {
         let mode_str = match self.submode {
             SvcSubMode::Services => {
                 if is_macos() {
-                    "[launchd 서비스 모드] (p키: 프로세스 모드로 전환)"
+                    tr("[launchd Services] (p: Switch to Processes)", "[launchd 서비스 모드] (p키: 프로세스 모드로 전환)")
                 } else {
-                    "[systemd 서비스 모드] (p키: 프로세스 모드로 전환)"
+                    tr("[systemd Services] (p: Switch to Processes)", "[systemd 서비스 모드] (p키: 프로세스 모드로 전환)")
                 }
             }
             SvcSubMode::Processes => match self.proc_sort {
-                ProcSort::Cpu => "[프로세스 모드 (정렬: CPU%)] (v키: 서비스 모드)",
-                ProcSort::Mem => "[프로세스 모드 (정렬: MEM%)] (v키: 서비스 모드)",
+                ProcSort::Cpu => tr("[Processes (Sort: CPU%)] (v: Services)", "[프로세스 모드 (정렬: CPU%)] (v키: 서비스 모드)"),
+                ProcSort::Mem => tr("[Processes (Sort: MEM%)] (v: Services)", "[프로세스 모드 (정렬: MEM%)] (v키: 서비스 모드)"),
             },
         };
         let filter_str = if self.filter.is_empty() {
-            "없음 (/ 키로 검색)".to_string()
-        } else {
+            tr("None (/ to filter)", "없음 (/ 키로 검색)").to_string()
+        } else if is_ko() {
             format!("'{}' (/ 키로 초기화)", self.filter)
+        } else {
+            format!("'{}' (/ to clear)", self.filter)
         };
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(" 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(tr(" Mode: ", " 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::raw(mode_str),
             Span::raw("  │  "),
-            Span::styled("검색: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(tr("Filter: ", "검색: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::styled(filter_str, Style::default().fg(Color::Yellow)),
-            Span::raw(format!("  │  총 {}개", self.items.len())),
+            Span::raw(if is_ko() {
+                format!("  │  총 {}개", self.items.len())
+            } else {
+                format!("  │  Total {}", self.items.len())
+            }),
         ]))
         .block(
             Block::default()
-                .title(" 서비스 및 프로세스 제어 (Services & Processes) ")
+                .title(tr(" Services & Processes Control ", " 서비스 및 프로세스 제어 (Services & Processes) "))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -330,7 +337,7 @@ impl ServicesTab {
 
         let (headers, widths) = match self.submode {
             SvcSubMode::Services => (
-                vec!["서비스(UNIT)", "LOAD", "ACTIVE", "SUB", "설명(DESCRIPTION)"],
+                vec![tr("UNIT", "서비스(UNIT)"), "LOAD", "ACTIVE", "SUB", tr("DESCRIPTION", "설명(DESCRIPTION)")],
                 vec![
                     Constraint::Length(34),
                     Constraint::Length(10),
@@ -340,7 +347,7 @@ impl ServicesTab {
                 ],
             ),
             SvcSubMode::Processes => (
-                vec!["PID", "USER", "CPU%", "MEM%", "STAT", "명령어(COMMAND)"],
+                vec!["PID", "USER", "CPU%", "MEM%", "STAT", tr("COMMAND", "명령어(COMMAND)")],
                 vec![
                     Constraint::Length(8),
                     Constraint::Length(14),
@@ -415,10 +422,11 @@ impl ServicesTab {
 
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.load(true);
-        let mut out = vec![format!(
-            "━━ [2] 서비스 및 프로세스 목록 (총 {}개) ━━",
-            self.items.len()
-        )];
+        let mut out = vec![if is_ko() {
+            format!("━━ [2] 서비스 및 프로세스 목록 (총 {}개) ━━", self.items.len())
+        } else {
+            format!("━━ [2] Services & Processes (Total {}) ━━", self.items.len())
+        }];
         for item in self.items.iter().take(40) {
             if self.submode == SvcSubMode::Processes {
                 out.push(format!(

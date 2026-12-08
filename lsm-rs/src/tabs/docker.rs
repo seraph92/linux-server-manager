@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{command_exists, fit_width, is_macos, run_cmd, run_cmd_ok, shell_quote};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
@@ -219,9 +220,18 @@ impl DockerTab {
 
         if self.state != DockerState::Ok {
             let msg = match self.state {
-                DockerState::NotInstalled => "✖ 현재 시스템에 Docker CLI가 설치되어 있지 않습니다.",
-                DockerState::DaemonStopped => "⚠ Docker 데몬이 현재 중지되어 있습니다. [D] 키로 시작할 수 있습니다.",
-                DockerState::NeedSudo => "⚠ /var/run/docker.sock 접근 권한이 없습니다. [A] 또는 [S] 키로 sudo 인증하세요.",
+                DockerState::NotInstalled => tr(
+                    "✖ Docker CLI is not installed on this system.",
+                    "✖ 현재 시스템에 Docker CLI가 설치되어 있지 않습니다.",
+                ),
+                DockerState::DaemonStopped => tr(
+                    "⚠ Docker daemon is currently stopped. Press [D] to start.",
+                    "⚠ Docker 데몬이 현재 중지되어 있습니다. [D] 키로 시작할 수 있습니다.",
+                ),
+                DockerState::NeedSudo => tr(
+                    "⚠ No permission to access /var/run/docker.sock. Press [A] or [S] for sudo auth.",
+                    "⚠ /var/run/docker.sock 접근 권한이 없습니다. [A] 또는 [S] 키로 sudo 인증하세요.",
+                ),
                 DockerState::Ok => "",
             };
             let p = Paragraph::new(Line::from(Span::styled(
@@ -230,7 +240,7 @@ impl DockerTab {
             )))
             .block(
                 Block::default()
-                    .title(" 도커 컨테이너 관리 (Docker) ")
+                    .title(tr(" Docker Containers & Images ", " 도커 컨테이너 관리 (Docker) "))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             );
@@ -244,13 +254,17 @@ impl DockerTab {
             .split(area);
 
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(" 도커 상태: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(tr(" Engine: ", " 도커 상태: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::styled("● Running", Style::default().fg(Color::Green)),
-            Span::raw(format!("  │  컨테이너: {}개  │  로컬 이미지: {}개", self.items.len(), self.img_count)),
+            Span::raw(if is_ko() {
+                format!("  │  컨테이너: {}개  │  로컬 이미지: {}개", self.items.len(), self.img_count)
+            } else {
+                format!("  │  Containers: {}  │  Images: {}", self.items.len(), self.img_count)
+            }),
         ]))
         .block(
             Block::default()
-                .title(" 도커 컨테이너 조회 및 제어 (Docker) ")
+                .title(tr(" Docker Containers & Control ", " 도커 컨테이너 조회 및 제어 (Docker) "))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -288,7 +302,7 @@ impl DockerTab {
             ],
         )
         .header(
-            Row::new(vec!["CONTAINER ID", "이름(NAME)", "이미지(IMAGE)", "상태(STATUS)", "포트(PORTS)"])
+            Row::new(vec!["CONTAINER ID", tr("NAME", "이름(NAME)"), tr("IMAGE", "이미지(IMAGE)"), tr("STATUS", "상태(STATUS)"), tr("PORTS", "포트(PORTS)")])
                 .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         )
         .block(

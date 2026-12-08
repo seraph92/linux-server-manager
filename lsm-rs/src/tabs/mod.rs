@@ -74,19 +74,34 @@ impl Tab {
         }
     }
 
-    /// 탭 바에 표시할 짧은 라벨
-    pub const fn label(self) -> &'static str {
-        match self {
-            Tab::Overview => "1:요약",
-            Tab::Services => "2:서비스",
-            Tab::Logs => "3:로그",
-            Tab::Network => "4:네트워크",
-            Tab::Docker => "5:도커",
-            Tab::Packages => "6:패키지",
-            Tab::Security => "7:보안",
-            Tab::Storage => "8:스토리지",
-            Tab::Scheduler => "9:스케줄",
-            Tab::Hardware => "0:HDD/USB",
+    /// 탭 바에 표시할 짧은 라벨 (현재 언어 기준)
+    pub fn label(self) -> &'static str {
+        if crate::i18n::is_ko() {
+            match self {
+                Tab::Overview => "1:요약",
+                Tab::Services => "2:서비스",
+                Tab::Logs => "3:로그",
+                Tab::Network => "4:네트워크",
+                Tab::Docker => "5:도커",
+                Tab::Packages => "6:패키지",
+                Tab::Security => "7:보안",
+                Tab::Storage => "8:스토리지",
+                Tab::Scheduler => "9:스케줄",
+                Tab::Hardware => "0:HDD/USB",
+            }
+        } else {
+            match self {
+                Tab::Overview => "1:Overview",
+                Tab::Services => "2:Services",
+                Tab::Logs => "3:Logs",
+                Tab::Network => "4:Network",
+                Tab::Docker => "5:Docker",
+                Tab::Packages => "6:Packages",
+                Tab::Security => "7:Security",
+                Tab::Storage => "8:Storage",
+                Tab::Scheduler => "9:Sched",
+                Tab::Hardware => "0:HW/USB",
+            }
         }
     }
 
@@ -262,11 +277,17 @@ mod tests {
     #[test]
     fn test_all_tab_labels_fit_in_100_cols() {
         use unicode_width::UnicodeWidthStr;
-        let compact_total: usize = Tab::ALL.iter().map(|t| t.label().width() + 1).sum();
-        assert!(
-            compact_total <= 100,
-            "10개 탭 라벨 폭({})이 100칼럼을 초과함",
-            compact_total
-        );
+        let prev = crate::i18n::current_lang();
+        for lang in [crate::i18n::Lang::En, crate::i18n::Lang::Ko] {
+            crate::i18n::set_current_lang(lang);
+            let compact_total: usize = Tab::ALL.iter().map(|t| t.label().width() + 1).sum();
+            assert!(
+                compact_total <= 100,
+                "{:?} 10개 탭 라벨 폭({})이 100칼럼을 초과함",
+                lang,
+                compact_total
+            );
+        }
+        crate::i18n::set_current_lang(prev);
     }
 }

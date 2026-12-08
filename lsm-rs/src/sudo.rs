@@ -1,5 +1,6 @@
 // 내장 sudo 인증 세션 관리(메모리 전용) 및 외부 대화형 터미널 실행 헬퍼 모듈
 use std::io::{self, Read, Write};
+use crate::i18n::tr;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -144,7 +145,7 @@ impl SudoManager {
         let pw = self
             .password
             .as_ref()
-            .ok_or_else(|| "관리자(sudo) 비밀번호 인증이 필요합니다.".to_string())?;
+            .ok_or_else(|| tr("Administrator (sudo) password authentication required.", "관리자(sudo) 비밀번호 인증이 필요합니다.").to_string())?;
 
         let mut child = Command::new("sudo")
             .args(["-S", "-p", ""])
@@ -214,7 +215,10 @@ impl SudoManager {
             let _ = Command::new("bash").args(["-c", script]).status();
         }
 
-        println!("\n\x1b[1;36m[아무 키나 누르면 대시보드로 돌아갑니다...]\x1b[0m");
+        println!(
+            "\n\x1b[1;36m[{}]\x1b[0m",
+            tr("Press any key to return to the dashboard...", "아무 키나 누르면 대시보드로 돌아갑니다...")
+        );
         let _ = io::stdout().flush();
         let _ = enable_raw_mode();
         let mut buf = [0u8; 1];

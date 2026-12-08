@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use crate::cleanup::root_free_bytes;
+use crate::i18n::{is_ko, tr};
 use crate::sys::format_bytes;
 
 /// 동일 해시를 공유하는 중복 파일 그룹
@@ -227,17 +228,32 @@ pub fn delete_selected_duplicates(groups: &[DuplicateGroup]) -> String {
 
 /// CLI `lsm-rs duplicates` 출력
 pub fn run_duplicates_cli() {
-    println!("━━ ~/Downloads, ~/Documents, ~/Desktop 중복 파일(1MB+) 스캔 중... ━━");
+    println!(
+        "{}",
+        tr(
+            "━━ Scanning ~/Downloads, ~/Documents, ~/Desktop for duplicate files (1MB+)... ━━",
+            "━━ ~/Downloads, ~/Documents, ~/Desktop 중복 파일(1MB+) 스캔 중... ━━"
+        )
+    );
     let groups = scan_duplicates(1024 * 1024);
     if groups.is_empty() {
-        println!("\n1MB 이상 중복 파일이 발견되지 않았습니다.");
+        println!(
+            "\n{}",
+            tr(
+                "No duplicate files >= 1MB found.",
+                "1MB 이상 중복 파일이 발견되지 않았습니다."
+            )
+        );
         return;
     }
     let total_wasted: u64 = groups.iter().map(|g| g.wasted_bytes()).sum();
     println!(
-        "\n총 {}개 중복 그룹 발견 (절약 가능 합계: {})\n",
-        groups.len(),
-        format_bytes(total_wasted)
+        "\n{}\n",
+        if is_ko() {
+            format!("총 {}개 중복 그룹 발견 (절약 가능 합계: {})", groups.len(), format_bytes(total_wasted))
+        } else {
+            format!("Found {} duplicate groups (Reclaimable: {})", groups.len(), format_bytes(total_wasted))
+        }
     );
     for (idx, g) in groups.iter().take(20).enumerate() {
         println!(
@@ -252,7 +268,13 @@ pub fn run_duplicates_cli() {
             println!("     [{}] {}", tag, p.display());
         }
     }
-    println!("\n(TUI 대화형 정리는 `lsm-rs --tab 8` 후 [D] 키를 누르세요.)");
+    println!(
+        "\n{}",
+        tr(
+            "(For interactive cleanup, run `lsm-rs --tab 8` and press [D].)",
+            "(TUI 대화형 정리는 `lsm-rs --tab 8` 후 [D] 키를 누르세요.)"
+        )
+    );
 }
 
 #[cfg(test)]

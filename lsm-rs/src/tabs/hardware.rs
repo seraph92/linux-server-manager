@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{command_exists, fit_width, is_macos, run_cmd, run_shell, shell_quote};
 use crate::tabs::overview::build_cpu_detail_report;
@@ -352,18 +353,36 @@ impl HardwareTab {
             .split(area);
 
         let mode_str = match self.mode {
-            HwMode::All => format!("[통합: 디스크({}개) + USB({}개)] (v: 모드 전환)", self.disk_cnt, self.usb_cnt),
-            HwMode::Disks => format!("[물리 디스크 전용 ({}개)] (v: USB 전용)", self.disk_cnt),
-            HwMode::Usb => format!("[USB 디바이스 전용 ({}개)] (v: 통합 보기)", self.usb_cnt),
+            HwMode::All => {
+                if is_ko() {
+                    format!("[통합: 디스크({}개) + USB({}개)] (v: 모드 전환)", self.disk_cnt, self.usb_cnt)
+                } else {
+                    format!("[All: Disks({}) + USB({})] (v: Switch Mode)", self.disk_cnt, self.usb_cnt)
+                }
+            }
+            HwMode::Disks => {
+                if is_ko() {
+                    format!("[물리 디스크 전용 ({}개)] (v: USB 전용)", self.disk_cnt)
+                } else {
+                    format!("[Physical Disks Only ({})] (v: USB Only)", self.disk_cnt)
+                }
+            }
+            HwMode::Usb => {
+                if is_ko() {
+                    format!("[USB 디바이스 전용 ({}개)] (v: 통합 보기)", self.usb_cnt)
+                } else {
+                    format!("[USB Devices Only ({})] (v: All)", self.usb_cnt)
+                }
+            }
         };
         let smart_str = if command_exists("smartctl") {
-            "● smartctl 사용 가능 ([s])"
+            tr("● smartctl available ([s])", "● smartctl 사용 가능 ([s])")
         } else {
-            "smartctl 미설치"
+            tr("smartctl not installed", "smartctl 미설치")
         };
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(" 모드: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(tr(" Mode: ", " 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::raw(mode_str),
                 Span::raw("  │  "),
                 Span::styled("SMART: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
@@ -371,7 +390,11 @@ impl HardwareTab {
             ]))
             .block(
                 Block::default()
-                    .title(format!(" 물리 디스크 및 USB 외부 디바이스 (총 {}개) ", self.items.len()))
+                    .title(if is_ko() {
+                        format!(" 물리 디스크 및 USB 외부 디바이스 (총 {}개) ", self.items.len())
+                    } else {
+                        format!(" Physical Disks & USB Devices ({} total) ", self.items.len())
+                    })
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -414,7 +437,15 @@ impl HardwareTab {
             ],
         )
         .header(
-            Row::new(vec!["장치/버스", "종류(TYPE)", "용량/속도", "모델명 / 설명", "시리얼 / USB ID", "펌웨어/전력", "인터페이스/마운트"])
+            Row::new(vec![
+                tr("DEVICE/BUS", "장치/버스"),
+                tr("TYPE", "종류(TYPE)"),
+                tr("SIZE/SPD", "용량/속도"),
+                tr("MODEL / DESCRIPTION", "모델명 / 설명"),
+                tr("SERIAL / USB ID", "시리얼 / USB ID"),
+                tr("FW/PWR", "펌웨어/전력"),
+                tr("INTERFACE/MOUNT", "인터페이스/마운트"),
+            ])
                 .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
         )
         .block(

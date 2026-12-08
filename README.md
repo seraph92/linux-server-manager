@@ -38,6 +38,7 @@ cargo build --release
 - `lsm-rs clean --dry-run [-v]`: macOS/Linux 디스크 용량 확보 가능 항목 미리보기 (`--dry-run` 없이 실행 시 안전 항목 정리)
 - `lsm-rs apps`: macOS 설치된 앱(`.app`) 본체 및 연관 `~/Library` 파일 용량 조회
 - `lsm-rs duplicates`: `~/Downloads`, `~/Documents`, `~/Desktop` 내 1MB+ 중복 파일(SHA-256) 탐지
+- `lsm-rs config [--lang <en|ko>]`: 기본 언어 설정 조회 및 변경 (`en` 기본값, TUI 내부에서는 **`[O]`** 키 또는 상단 **`⚙ Settings`** 클릭으로 실시간 전환 가능)
 
 ---
 

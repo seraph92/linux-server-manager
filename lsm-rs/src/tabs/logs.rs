@@ -5,6 +5,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::Frame;
 
+use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
 use crate::sys::{contains_ci, is_macos, run_shell, shell_quote};
 use crate::tabs::{DialogKind, PendingAction, TabNavKey};
@@ -226,21 +227,25 @@ impl LogsTab {
             String::new()
         };
         let grep_str = if self.grep.is_empty() {
-            "없음 (/ 키)".to_string()
+            tr("None (/ to filter)", "없음 (/ 키)").to_string()
         } else {
             format!("'{}'", self.grep)
         };
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(" 소스: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(tr(" Source: ", " 소스: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::styled(format!("{}{}", src.name, unit_info), Style::default().fg(Color::White).bg(Color::Blue)),
             Span::raw("  │  "),
-            Span::styled("검색어: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(tr("Filter: ", "검색어: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
             Span::styled(grep_str, Style::default().fg(Color::Yellow)),
-            Span::raw(format!("  │  오프셋: 위로 {}줄", self.scroll)),
+            Span::raw(if is_ko() {
+                format!("  │  오프셋: 위로 {}줄", self.scroll)
+            } else {
+                format!("  │  Offset: {} lines up", self.scroll)
+            }),
         ]))
         .block(
             Block::default()
-                .title(" 실시간 로그 뷰어 및 검색 (Logs) [s/←/→: 소스 전환] ")
+                .title(tr(" Real-Time Log Viewer [s/←/→: Switch Source] ", " 실시간 로그 뷰어 및 검색 (Logs) [s/←/→: 소스 전환] "))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -257,7 +262,7 @@ impl LogsTab {
 
         let view_lines: Vec<Line> = if total == 0 {
             vec![Line::from(Span::styled(
-                " 표시할 로그 항목이 없습니다.",
+                tr(" No log entries to display.", " 표시할 로그 항목이 없습니다."),
                 Style::default().fg(Color::Yellow),
             ))]
         } else {
