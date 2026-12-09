@@ -218,16 +218,18 @@ impl PackagesTab {
                 if let Some(txt) = run_cmd(mgr, &["check-update", "-q"]) {
                     for line in txt.lines() {
                         let cols: Vec<&str> = line.split_whitespace().collect();
-                        if cols.len() >= 3 && cols[0] != "Last" && cols[0] != "Obsoleting" {
-                            if contains_ci(cols[0], &self.filter) {
-                                self.items.push(PkgEntry {
-                                    name: cols[0].to_string(),
-                                    cur_ver: "installed".to_string(),
-                                    new_ver: cols[1].to_string(),
-                                    arch: "-".to_string(),
-                                    suite: cols[2].to_string(),
-                                });
-                            }
+                        if cols.len() >= 3
+                            && cols[0] != "Last"
+                            && cols[0] != "Obsoleting"
+                            && contains_ci(cols[0], &self.filter)
+                        {
+                            self.items.push(PkgEntry {
+                                name: cols[0].to_string(),
+                                cur_ver: "installed".to_string(),
+                                new_ver: cols[1].to_string(),
+                                arch: "-".to_string(),
+                                suite: cols[2].to_string(),
+                            });
                         }
                     }
                 }

@@ -3,16 +3,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 /// 지원 언어 (기본값: 영문 En)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
+    #[default]
     En = 0,
     Ko = 1,
-}
-
-impl Default for Lang {
-    fn default() -> Self {
-        Lang::En
-    }
 }
 
 impl Lang {

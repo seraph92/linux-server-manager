@@ -2,7 +2,11 @@
 name = "lsm-rs"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/seraph92/linux-server-manager"
 description = "Linux & macOS Server Manager (LSM/MSM) - Rust TUI & CLI"
+keywords = ["tui", "server-manager", "linux", "macos", "monitoring"]
+categories = ["command-line-utilities"]
 
 [dependencies]
 ratatui = "0.29"

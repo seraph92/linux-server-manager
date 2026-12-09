@@ -48,6 +48,7 @@ pub struct CleanupItem {
 }
 
 impl CleanupItem {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: &'static str,
         title: impl Into<String>,
@@ -655,7 +656,7 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
         return None;
     }
 
-    preview_rows.sort_by(|a, b| b.0.cmp(&a.0));
+    preview_rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     let preview_lines = preview_rows
         .into_iter()
         .map(|(sz, path)| format!("{:>10}  {}", format_bytes(sz), path))
@@ -726,7 +727,7 @@ fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
             }
         }
     }
-    preview_rows.sort_by(|a, b| b.0.cmp(&a.0));
+    preview_rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     let preview_lines = preview_rows
         .into_iter()
         .map(|(sz, path)| format!("{:>10}  {}", format_bytes(sz), path))
@@ -873,7 +874,7 @@ fn scan_find_preview(find_cmd: &str, max_rows: usize) -> (u64, Vec<String>) {
             }
         }
     }
-    rows.sort_by(|a, b| b.0.cmp(&a.0));
+    rows.sort_by_key(|a| std::cmp::Reverse(a.0));
     let preview = rows
         .into_iter()
         .take(max_rows)
@@ -911,7 +912,7 @@ fn scan_old_caches_by_app(home_path: &Path) -> (u64, Vec<String>) {
         .into_iter()
         .map(|(k, (sz, cnt))| (k, sz, cnt))
         .collect();
-    sorted.sort_by(|a, b| b.1.cmp(&a.1));
+    sorted.sort_by_key(|a| std::cmp::Reverse(a.1));
     let preview = sorted
         .into_iter()
         .take(60)

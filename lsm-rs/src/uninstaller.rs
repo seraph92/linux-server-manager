@@ -178,7 +178,7 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
         .map(|n| n.get().min(8))
         .unwrap_or(4)
         .max(1);
-    let chunk_size = (app_paths.len() + workers - 1) / workers;
+    let chunk_size = app_paths.len().div_ceil(workers);
 
     let mut result = Vec::new();
     std::thread::scope(|s| {
@@ -217,7 +217,7 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
         }
     });
 
-    result.sort_by(|a, b| b.total_bytes.cmp(&a.total_bytes));
+    result.sort_by_key(|a| std::cmp::Reverse(a.total_bytes));
     result
 }
 
@@ -275,7 +275,7 @@ fn find_related_paths_cached(
         let sz = fast_dir_or_file_bytes(&p);
         out.push((p, sz));
     }
-    out.sort_by(|a, b| b.1.cmp(&a.1));
+    out.sort_by_key(|a| std::cmp::Reverse(a.1));
     out
 }
 
