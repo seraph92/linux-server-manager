@@ -226,9 +226,7 @@ impl OverviewTab {
             })
             .collect();
 
-        if self.gpus.is_empty() {
-            self.gpus = detect_gpus();
-        }
+        self.gpus = detect_gpus();
         if self.net_ifaces.is_empty() {
             self.net_ifaces = detect_net_ifaces();
         }
@@ -399,20 +397,11 @@ impl OverviewTab {
                 .iter()
                 .take(2)
                 .map(|g| {
-                    let util = g
-                        .util_pct
-                        .map(|u| {
-                            if is_ko() {
-                                format!(" [사용률 {}%]", u)
-                            } else {
-                                format!(" [Util {}%]", u)
-                            }
-                        })
-                        .unwrap_or_default();
+                    let util = format_gpu_util(g.util_pct);
                     Line::from(vec![
                         Span::styled(" • ", Style::default().fg(Color::Cyan)),
                         Span::styled(&g.model, Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
-                        Span::raw(format!("  {} {}", g.detail, util)),
+                        Span::raw(format!("  {}{}", g.detail, util)),
                     ])
                 })
                 .collect()
@@ -556,7 +545,8 @@ impl OverviewTab {
         if !self.gpus.is_empty() {
             out.push("── GPU ──".to_string());
             for g in &self.gpus {
-                out.push(format!("  • {} | {}", g.model, g.detail));
+                let util = format_gpu_util(g.util_pct);
+                out.push(format!("  • {} | {}{}", g.model, g.detail, util));
             }
         }
         out.push(tr("── Partitions ──", "── 파티션 ──").to_string());
@@ -637,6 +627,18 @@ fn read_cpu_temp() -> Option<i32> {
         }
     }
     None
+}
+
+fn format_gpu_util(util_pct: Option<u8>) -> String {
+    util_pct
+        .map(|u| {
+            if is_ko() {
+                format!(" [사용률 {}%]", u)
+            } else {
+                format!(" [Util {}%]", u)
+            }
+        })
+        .unwrap_or_default()
 }
 
 fn detect_gpus() -> Vec<GpuInfo> {
@@ -720,6 +722,147 @@ fn detect_gpus() -> Vec<GpuInfo> {
                 });
             }
         }
+    }
+
+    let has_nvidia = !out.is_empty();
+    let drm_gpus = detect_linux_drm_gpus(has_nvidia);
+    out.extend(drm_gpus);
+
+    if out.is_empty() {
+        if let Some(lspci_out) = run_cmd("lspci", &[]) {
+            for line in lspci_out.lines() {
+                if let Some(model) = parse_lspci_gpu_line(line) {
+                    out.push(GpuInfo {
+                        model,
+                        detail: "PCI Display".to_string(),
+                        util_pct: None,
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+fn parse_lspci_gpu_line(line: &str) -> Option<String> {
+    let lower = line.to_lowercase();
+    if !(lower.contains("vga compatible controller")
+        || lower.contains("3d controller")
+        || lower.contains("display controller"))
+    {
+        return None;
+    }
+    // Format: "65:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix1 (rev c3)"
+    let (_, desc) = line.split_once(": ")?;
+    let trimmed = desc.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Strip trailing "(rev XX)" if present
+    let clean = match trimmed.rfind(" (rev ") {
+        Some(idx) if trimmed.ends_with(')') => trimmed[..idx].trim(),
+        _ => trimmed,
+    };
+    Some(clean.to_string())
+}
+
+fn read_trimmed_u64(path: &std::path::Path) -> Option<u64> {
+    std::fs::read_to_string(path).ok()?.trim().parse::<u64>().ok()
+}
+
+fn read_drm_temp_c(dev_dir: &std::path::Path) -> Option<u64> {
+    let hwmon_dir = dev_dir.join("hwmon");
+    let entries = std::fs::read_dir(hwmon_dir).ok()?;
+    for entry in entries.flatten() {
+        if let Some(millideg) = read_trimmed_u64(&entry.path().join("temp1_input")) {
+            return Some(millideg / 1000);
+        }
+    }
+    None
+}
+
+fn detect_linux_drm_gpus(skip_nvidia: bool) -> Vec<GpuInfo> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
+        return out;
+    };
+    let mut card_dirs: Vec<std::path::PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                return false;
+            };
+            name.starts_with("card")
+                && !name.contains('-')
+                && name[4..].chars().all(|c| c.is_ascii_digit())
+        })
+        .collect();
+    card_dirs.sort();
+
+    for card in card_dirs {
+        let dev_dir = card.join("device");
+        if !dev_dir.exists() {
+            continue;
+        }
+        let uevent = std::fs::read_to_string(dev_dir.join("uevent")).unwrap_or_default();
+        let mut driver = String::new();
+        let mut pci_slot = String::new();
+        for line in uevent.lines() {
+            if let Some(v) = line.strip_prefix("DRIVER=") {
+                driver = v.trim().to_string();
+            } else if let Some(v) = line.strip_prefix("PCI_SLOT_NAME=") {
+                pci_slot = v.trim().to_string();
+            }
+        }
+        if skip_nvidia && driver == "nvidia" {
+            continue;
+        }
+
+        let model = if !pci_slot.is_empty() {
+            run_cmd("lspci", &["-s", &pci_slot])
+                .and_then(|s| s.lines().next().and_then(parse_lspci_gpu_line))
+                .unwrap_or_else(|| {
+                    if driver.is_empty() {
+                        pci_slot.clone()
+                    } else {
+                        format!("GPU ({})", driver)
+                    }
+                })
+        } else if !driver.is_empty() {
+            format!("GPU ({})", driver)
+        } else {
+            continue;
+        };
+
+        let util_pct = read_trimmed_u64(&dev_dir.join("gpu_busy_percent"))
+            .map(|v| v.min(100) as u8);
+        let vram_used = read_trimmed_u64(&dev_dir.join("mem_info_vram_used"));
+        let vram_total = read_trimmed_u64(&dev_dir.join("mem_info_vram_total"));
+        let temp_c = read_drm_temp_c(&dev_dir);
+
+        let mut parts = Vec::new();
+        if let (Some(u), Some(t)) = (vram_used, vram_total) {
+            if t > 0 {
+                parts.push(format!(
+                    "VRAM: {}/{} MiB",
+                    u / (1024 * 1024),
+                    t / (1024 * 1024)
+                ));
+            }
+        }
+        if let Some(t) = temp_c {
+            parts.push(format!("{}: {}°C", tr("Temp", "온도"), t));
+        }
+        if parts.is_empty() && !driver.is_empty() {
+            parts.push(format!("{}: {}", tr("Driver", "드라이버"), driver));
+        }
+
+        out.push(GpuInfo {
+            model,
+            detail: parts.join(" │ "),
+            util_pct,
+        });
     }
     out
 }
@@ -866,4 +1009,27 @@ pub fn build_cpu_detail_report() -> String {
         }
     }
     s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_lspci_gpu_line;
+
+    #[test]
+    fn test_parse_lspci_gpu_line() {
+        assert_eq!(
+            parse_lspci_gpu_line(
+                "65:00.0 VGA compatible controller: Advanced Micro Devices, Inc. [AMD/ATI] Phoenix1 (rev c3)"
+            ),
+            Some("Advanced Micro Devices, Inc. [AMD/ATI] Phoenix1".to_string())
+        );
+        assert_eq!(
+            parse_lspci_gpu_line("01:00.0 3D controller: NVIDIA Corporation AD107M [GeForce RTX 4060 Max-Q / Mobile] (rev a1)"),
+            Some("NVIDIA Corporation AD107M [GeForce RTX 4060 Max-Q / Mobile]".to_string())
+        );
+        assert_eq!(
+            parse_lspci_gpu_line("00:14.0 SMBus: Advanced Micro Devices, Inc. [AMD] FCH SMBus Controller (rev 71)"),
+            None
+        );
+    }
 }
