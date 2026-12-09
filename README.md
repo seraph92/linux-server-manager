@@ -11,6 +11,18 @@ A cross-platform, full-screen terminal UI (TUI) dashboard and CLI toolkit for Li
 
 ---
 
+## 📸 Screenshots
+
+| Overview Dashboard (`[1]`) | Security Audit (`[7]`) |
+| :---: | :---: |
+| ![Overview](assets/overview.png) | ![Security](assets/security.png) |
+
+| Disk Cleanup Wizard (`[8]` → `[w]`) |
+| :---: |
+| ![Disk Cleanup Wizard](assets/storage-cleanup.png) |
+
+---
+
 ## 🚀 Quick Start
 
 ```bash
@@ -53,7 +65,7 @@ cargo build --release
   - Even when launched as a standard user, privileged actions automatically trigger a masked (`*`) password prompt inside the dashboard.
   - Press **`[A]`** or click the top `sudo` badge anytime to authenticate; credentials live only in memory and are wiped on exit.
 
-1. **`[1]` Overview**: OS/Kernel/Uptime/Load Avg, real-time CPU, RAM, Swap, Disk I/O, Network gauges, GPU monitoring (`system_profiler` / `nvidia-smi`), partitions, top CPU processes, and CPU architecture report (`[c]`)
+1. **`[1]` Overview**: OS/Kernel/Uptime/Load Avg, real-time CPU, RAM, Swap, Disk I/O, Network gauges, GPU monitoring (`system_profiler` / `nvidia-smi` / Linux DRM `amdgpu` & `lspci`), partitions, top CPU processes, and CPU architecture report (`[c]`)
 2. **`[2]` Services**: Manage `launchctl` / `systemctl` services and inspect/sort/filter/signal (`SIGTERM`/`SIGKILL`) running processes
 3. **`[3]` Logs**: Browse macOS `log show/stream` and Linux `journalctl` / log files with syntax highlighting, keyword filter (`/`), and live follow (`[f]`)
 4. **`[4]` Network**: TCP socket state summary, listening ports (`lsof`/`ss`), and firewall (`socketfilterfw`/`pfctl`/`ufw`) inspection & control

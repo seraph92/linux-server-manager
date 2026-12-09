@@ -11,6 +11,18 @@
 
 ---
 
+## 📸 스크린샷
+
+| 요약 대시보드 (`[1]`) | 보안 감사 (`[7]`) |
+| :---: | :---: |
+| ![요약 대시보드](assets/overview.png) | ![보안 감사](assets/security.png) |
+
+| 용량 확보 마법사 (`[8]` → `[w]`) |
+| :---: |
+| ![용량 확보 마법사](assets/storage-cleanup.png) |
+
+---
+
 ## 🚀 빠른 시작
 
 ```bash
@@ -53,7 +65,7 @@ cargo build --release
   - 일반 사용자로 실행하더라도 관리자 권한이 필요한 기능 실행 시 대시보드 내 마스킹(`*`)된 비밀번호 프롬프트가 자동으로 표시됩니다.
   - 언제든 **`[A]`** 키 또는 상단 `sudo` 배지 클릭으로 즉시 인증할 수 있으며, 비밀번호는 메모리 내에만 보관되고 종료 시 즉시 초기화됩니다.
 
-1. **`[1]` 요약 (`Overview`)**: OS/커널/가동시간/Load Avg, 실시간 CPU·RAM·Swap·디스크 I/O·네트워크 게이지, GPU 모니터링(`system_profiler`/`nvidia-smi`), 파티션 사용량, 상위 CPU 프로세스, CPU 상세 리포트(`[c]`)
+1. **`[1]` 요약 (`Overview`)**: OS/커널/가동시간/Load Avg, 실시간 CPU·RAM·Swap·디스크 I/O·네트워크 게이지, GPU 모니터링(`system_profiler`/`nvidia-smi`/Linux DRM `amdgpu`·`lspci`), 파티션 사용량, 상위 CPU 프로세스, CPU 상세 리포트(`[c]`)
 2. **`[2]` 서비스/프로세스 (`Services`)**: `launchctl`/`systemctl` 서비스 제어 및 프로세스 CPU/MEM 정렬·검색·시그널(`SIGTERM`/`SIGKILL`)
 3. **`[3]` 로그 (`Logs`)**: macOS `log show/stream` 및 Linux `journalctl`/로그 파일 조회, 컬러 하이라이팅, 검색 필터(`/`), 실시간 Follow 모드(`[f]`)
 4. **`[4]` 네트워크 (`Network`)**: TCP 연결 상태 집계, 열린 포트(`lsof`/`ss`), 방화벽(`socketfilterfw`/`pfctl`/`ufw`) 조회 및 제어
