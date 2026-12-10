@@ -53,10 +53,14 @@
   - legacy Bash 판을 동결(frozen) 상태로 명시.
 - [x] **P4-3. 추적되지 않는 `lsm-rs.sh` 처리** — 로컬 실행 스크립트로 `.gitignore`에 추가
 
-## 보류 (별도 작업 권장)
+## 후속 작업 (2차)
 
-- [-] `app.rs`(2,283줄) 탭별 액션 분리 리팩터링 — 변경 범위가 커서 위 항목 완료 후 별도 브랜치에서 진행.
-- [-] x86_64 macOS 릴리스 바이너리 실행 검증 (Intel 러너 `macos-13` 추가 여부 결정 필요).
+- [x] `app.rs` 분리 리팩터링 — `app/` 모듈로 분할 (동작 변경 없이 코드 이동만)
+  - `mod.rs`(상태/이벤트 루프/마우스), `modal_keys.rs`(공통 모달 키), `storage_tools.rs`(정리 마법사/앱 삭제/중복 파일),
+    `input_dialogs.rs`(입력 다이얼로그), `confirm_dialogs.rs`(확인 다이얼로그 — 서비스/네트워크/Docker/패키지/스토리지/스케줄러/하드웨어별 함수로 분리)
+- [x] 릴리스 바이너리 검증 — release 워크플로에 아키텍처 확인(`lipo`/`file`) + 실행 스모크 테스트(`--version`, `--snapshot`) 추가
+  - x86_64 macOS는 Apple Silicon 러너에서 Rosetta 2로 실행 검증 (Rosetta 불가 시 경고 후 아키텍처 검증만 수행)
+  - Linux musl 바이너리는 정적 링크 여부 확인
 
 ---
 
