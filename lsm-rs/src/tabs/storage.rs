@@ -101,7 +101,7 @@ impl StorageTab {
 
     /// UI 스레드를 블로킹하지 않고 백그라운드 스레드에서 스토리지 용량 분석 시작
     pub fn start_async_load(&mut self, force: bool) {
-        if (self.loaded && !force) || (self.loading && !force) {
+        if !force && (self.loaded || self.loading) {
             clamp_cursor(&mut self.cursor, self.items.len());
             return;
         }

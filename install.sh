@@ -7,7 +7,7 @@ BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="${1:-/usr/local/bin}"
 
 if ! command -v cargo >/dev/null 2>&1; then
-    echo "Error: Rust/Cargo가 설치되어 있지 않습니다. https://rustup.rs 에서 먼저 설치하세요." >&2
+    echo "Error: Rust/Cargo is not installed. Install it first from https://rustup.rs" >&2
     exit 1
 fi
 

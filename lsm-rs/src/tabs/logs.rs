@@ -7,7 +7,7 @@ use ratatui::Frame;
 
 use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
-use crate::sys::{contains_ci, is_macos, run_shell, shell_quote};
+use crate::sys::{contains_ci, is_macos, run_cmd, run_shell, shell_quote};
 use crate::tabs::{DialogKind, PendingAction, TabNavKey};
 
 #[derive(Debug, Clone)]
@@ -95,11 +95,15 @@ impl LogsTab {
                 "log show --last 15m --predicate 'process == \"kernel\"' --style compact 2>/dev/null | tail -n {}",
                 fetch_count
             )),
-            "mac:proc" => run_shell(&format!(
-                "log show --last 30m --predicate 'process == \"{}\"' --style compact 2>/dev/null | tail -n {}",
-                self.unit_name.replace('"', ""),
-                fetch_count
-            )),
+            "mac:proc" => {
+                // 셸을 거치지 않고 인자 배열로 직접 실행 (프로세스명에 따옴표 등이 있어도 안전)
+                let predicate = mac_proc_predicate(&self.unit_name);
+                run_cmd(
+                    "log",
+                    &["show", "--last", "30m", "--predicate", &predicate, "--style", "compact"],
+                )
+                .map(|out| tail_lines(&out, fetch_count))
+            }
             "journal:all" => run_shell(&format!("journalctl -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
             "journal:err" => run_shell(&format!("journalctl -p err..emerg -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
             "journal:kernel" => run_shell(&format!("journalctl -k -n {} --no-pager -o short-iso 2>/dev/null", fetch_count)),
@@ -217,11 +221,25 @@ impl LogsTab {
                     "mac:all" => (format!("echo '=== {} ==='; log stream --style compact", tr("macOS Live Log (Ctrl+C to exit)", "macOS 실시간 로그 (Ctrl+C 종료)")), false),
                     "mac:err" => (format!("echo '=== {} ==='; log stream --level error --style compact", tr("macOS Live Error Log (Ctrl+C to exit)", "macOS 실시간 에러 로그 (Ctrl+C 종료)")), false),
                     "mac:kernel" => (format!("echo '=== {} ==='; log stream --predicate 'process == \"kernel\"' --style compact", tr("macOS Live Kernel Log (Ctrl+C to exit)", "macOS 실시간 커널 로그 (Ctrl+C 종료)")), false),
-                    "mac:proc" => (format!("echo '=== macOS {} (Ctrl+C) ==='; log stream --predicate 'process == \"{}\"' --style compact", self.unit_name, self.unit_name.replace('"', "")), false),
+                    "mac:proc" => (
+                        format!(
+                            "echo {}; log stream --predicate {} --style compact",
+                            shell_quote(&format!("=== macOS {} (Ctrl+C) ===", self.unit_name)),
+                            shell_quote(&mac_proc_predicate(&self.unit_name))
+                        ),
+                        false,
+                    ),
                     "journal:all" => (format!("echo '=== {} ==='; journalctl -f", tr("Live Log (Ctrl+C to exit)", "실시간 로그 (Ctrl+C 종료)")), false),
                     "journal:err" => (format!("echo '=== {} ==='; journalctl -p err..emerg -f", tr("Live Error Log (Ctrl+C to exit)", "실시간 에러 로그 (Ctrl+C 종료)")), false),
                     "journal:kernel" => (format!("echo '=== {} ==='; journalctl -k -f", tr("Live Kernel Log (Ctrl+C to exit)", "실시간 커널 로그 (Ctrl+C 종료)")), false),
-                    "journal:unit" => (format!("echo '=== {} (Ctrl+C) ==='; journalctl -u {} -f", self.unit_name, qu), false),
+                    "journal:unit" => (
+                        format!(
+                            "echo {}; journalctl -u {} -f",
+                            shell_quote(&format!("=== {} (Ctrl+C) ===", self.unit_name)),
+                            qu
+                        ),
+                        false,
+                    ),
                     s if s.starts_with("file:") => (format!("tail -f {}", shell_quote(&s[5..])), true),
                     _ => return PendingAction::None,
                 };
@@ -339,5 +357,31 @@ impl LogsTab {
             out.push(format!("  {}", l));
         }
         out
+    }
+}
+
+/// macOS `log show` NSPredicate용 프로세스명 문자열 리터럴 생성 (역슬래시/큰따옴표 이스케이프)
+pub fn mac_proc_predicate(name: &str) -> String {
+    let escaped = name.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("process == \"{}\"", escaped)
+}
+
+/// 문자열의 마지막 n줄만 반환
+pub fn tail_lines(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.len().saturating_sub(n);
+    lines[start..].join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_proc_predicate_escapes_quotes() {
+        assert_eq!(mac_proc_predicate("kernel"), "process == \"kernel\"");
+        assert_eq!(mac_proc_predicate("a\"b'c\\"), "process == \"a\\\"b'c\\\\\"");
+        assert_eq!(tail_lines("1\n2\n3", 2), "2\n3");
+        assert_eq!(tail_lines("1", 5), "1");
     }
 }
