@@ -121,7 +121,7 @@ pub fn scan_duplicates_in_roots(roots: &[PathBuf], min_size_bytes: u64) -> Vec<D
         }
     }
 
-    groups.sort_by(|a, b| b.wasted_bytes().cmp(&a.wasted_bytes()));
+    groups.sort_by_key(|g| std::cmp::Reverse(g.wasted_bytes()));
     groups
 }
 

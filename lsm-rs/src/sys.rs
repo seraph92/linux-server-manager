@@ -29,6 +29,24 @@ pub fn run_shell(script: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+/// 프로세스에 시그널 전송 (셸을 거치지 않음). sig 예: "TERM", "KILL"
+pub fn send_signal(pid: &str, sig: &str) -> Result<(), String> {
+    let pid = pid.trim();
+    if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("invalid PID: {}", pid));
+    }
+    let out = Command::new("kill")
+        .arg(format!("-{}", sig))
+        .arg(pid)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
 /// 지정한 커맨드가 PATH에 존재하는지 확인
 pub fn command_exists(cmd: &str) -> bool {
     let path_var = std::env::var_os("PATH").unwrap_or_default();
@@ -159,6 +177,13 @@ pub fn shell_quote(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_send_signal_rejects_invalid_pid() {
+        assert!(send_signal("", "TERM").is_err());
+        assert!(send_signal("1; rm -rf /", "TERM").is_err());
+        assert!(send_signal("-1", "TERM").is_err());
+    }
 
     #[test]
     fn test_format_bytes_and_bps() {

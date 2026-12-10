@@ -40,7 +40,7 @@ cargo build --release
 - `lsm-rs hw`: Print physical disks (HDD/SSD/NVMe) and USB devices
 - `lsm-rs cpu`: Print CPU architecture, virtualization (`VT-x`/`KVM`/`Hypervisor`), flags, and mitigations
 - `lsm-rs sysinfo`: Print motherboard, BIOS/UEFI, memory, and PCIe hardware specs
-- `lsm-rs clean --dry-run [-v]`: Preview reclaimable disk space on macOS/Linux (omit `--dry-run` to clean default `[Safe]` items)
+- `lsm-rs clean --dry-run [-v]`: Preview reclaimable disk space on macOS/Linux (omit `--dry-run` to clean default `[Safe]` items after a `[y/N]` confirmation)
 - `lsm-rs apps`: List installed macOS `.app` bundles and related `~/Library` sizes
 - `lsm-rs duplicates`: Scan `~/Downloads`, `~/Documents`, and `~/Desktop` for duplicate files (`>= 1 MB`, SHA-256)
 - `lsm-rs config [--lang <en|ko>]`: View or persist the default language (`en` by default, stored in `~/.config/lsm-rs/config`)

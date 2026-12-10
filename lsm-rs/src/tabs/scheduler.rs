@@ -474,6 +474,76 @@ impl SchedulerTab {
     }
 }
 
+/// 현재 사용자 crontab 원문을 읽음. crontab이 아직 없으면 빈 문자열, 그 외 실패는 Err (빈 크론탭으로 덮어쓰기 방지)
+pub fn read_user_crontab() -> Result<String, String> {
+    let out = std::process::Command::new("crontab")
+        .arg("-l")
+        .output()
+        .map_err(|e| format!("crontab -l: {}", e))?;
+    if out.status.success() {
+        return Ok(String::from_utf8_lossy(&out.stdout).to_string());
+    }
+    let err = String::from_utf8_lossy(&out.stderr).to_string();
+    if err.to_lowercase().contains("no crontab") {
+        Ok(String::new())
+    } else {
+        Err(format!("crontab -l: {}", err.trim()))
+    }
+}
+
+/// crontab 원문을 stdin으로 `crontab -`에 기록
+pub fn write_user_crontab(content: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let mut child = Command::new("crontab")
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("crontab -: {}", e))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(content.as_bytes())
+            .map_err(|e| format!("crontab -: {}", e))?;
+    }
+    let out = child.wait_with_output().map_err(|e| format!("crontab -: {}", e))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("crontab -: {}", String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
+/// crontab 원문 끝에 한 줄 추가 (개행 보정)
+pub fn append_cron_line(content: &str, entry: &str) -> String {
+    let mut out = content.to_string();
+    if !out.is_empty() && !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push_str(entry.trim());
+    out.push('\n');
+    out
+}
+
+/// trim 기준으로 정확히 일치하는 첫 번째 줄만 제거. 일치 항목이 없으면 None
+pub fn remove_cron_line(content: &str, target: &str) -> Option<String> {
+    let target = target.trim();
+    let lines: Vec<&str> = content.lines().collect();
+    let idx = lines.iter().position(|l| l.trim() == target)?;
+    let mut out: String = lines
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != idx)
+        .map(|(_, l)| *l)
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    Some(out)
+}
+
 pub fn parse_user_cron_line(line: &str) -> Option<(String, String)> {
     let trimmed = line.trim();
     if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -521,6 +591,28 @@ pub fn parse_system_cron_line(line: &str) -> Option<(String, String, String)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remove_cron_line_exact_match_only() {
+        let src = "0 3 * * * backup.sh\n0 3 * * * backup.sh --full\n# 0 3 * * * backup.sh\n";
+        let out = remove_cron_line(src, "0 3 * * * backup.sh").unwrap();
+        assert_eq!(out, "0 3 * * * backup.sh --full\n# 0 3 * * * backup.sh\n");
+        assert!(remove_cron_line(src, "0 4 * * * nope").is_none());
+    }
+
+    #[test]
+    fn remove_cron_line_only_first_duplicate() {
+        let src = "@reboot a\n@reboot a\n";
+        assert_eq!(remove_cron_line(src, "@reboot a").unwrap(), "@reboot a\n");
+        assert_eq!(remove_cron_line("@reboot a", "@reboot a").unwrap(), "");
+    }
+
+    #[test]
+    fn append_cron_line_fixes_newline() {
+        assert_eq!(append_cron_line("", "@reboot a"), "@reboot a\n");
+        assert_eq!(append_cron_line("x", "@reboot a"), "x\n@reboot a\n");
+        assert_eq!(append_cron_line("x\n", "@reboot a"), "x\n@reboot a\n");
+    }
+
     use super::*;
 
     #[test]

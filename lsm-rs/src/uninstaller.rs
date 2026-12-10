@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::cleanup::root_free_bytes;
 use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
-use crate::sys::{fit_width, format_bytes, is_macos, run_cmd, shell_quote};
+use crate::sys::{fit_width, format_bytes, is_macos, run_cmd};
 
 /// 설치된 앱 및 연관 잔여 경로 정보
 #[derive(Debug, Clone)]
@@ -178,7 +178,7 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
         .map(|n| n.get().min(8))
         .unwrap_or(4)
         .max(1);
-    let chunk_size = (app_paths.len() + workers - 1) / workers;
+    let chunk_size = app_paths.len().div_ceil(workers);
 
     let mut result = Vec::new();
     std::thread::scope(|s| {
@@ -279,6 +279,16 @@ fn find_related_paths_cached(
     out
 }
 
+/// sudo 재시도 허용 여부: 사용자 홈 밖에 있는 `.app` 번들(예: /Applications/Foo.app)만 허용
+fn needs_sudo_fallback(target: &Path, home: &Path) -> bool {
+    let is_app_bundle = target
+        .extension()
+        .map(|e| e.eq_ignore_ascii_case("app"))
+        .unwrap_or(false);
+    let in_home = !home.as_os_str().is_empty() && target.starts_with(home);
+    is_app_bundle && !in_home
+}
+
 /// 선택한 앱 본체와 연관 잔여 파일 일괄 삭제
 pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) -> String {
     let before = root_free_bytes();
@@ -286,6 +296,7 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
     let mut ok_cnt = 0usize;
     let mut fail_cnt = 0usize;
 
+    let home_path = PathBuf::from(std::env::var("HOME").unwrap_or_default());
     let mut all_targets = vec![app.app_path.clone()];
     for (rp, _) in &app.related_paths {
         all_targets.push(rp.clone());
@@ -302,9 +313,14 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
                 ok_cnt += 1;
                 logs.push(format!("✔ {}: {}", tr("Deleted", "삭제 완료"), target.display()));
             }
+            Err(e) if !needs_sudo_fallback(&target, &home_path) => {
+                // 홈 디렉터리 내부 잔여 파일은 sudo로 강제 삭제하지 않음
+                fail_cnt += 1;
+                logs.push(format!("✖ {}: {} ({})", tr("Delete failed", "삭제 실패"), target.display(), e));
+            }
             Err(_) => {
-                let q = shell_quote(&target.to_string_lossy());
-                match sudo.run_privileged_sh(&format!("rm -rf {}", q)) {
+                let path_str = target.to_string_lossy().to_string();
+                match sudo.run_privileged("rm", &["-rf", "--", &path_str]) {
                     Ok(out) if out.status.success() => {
                         ok_cnt += 1;
                         logs.push(format!("✔ (sudo) {}: {}", tr("Deleted", "삭제 완료"), target.display()));
@@ -396,6 +412,16 @@ pub fn run_apps_cli() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sudo_fallback_only_for_app_bundles_outside_home() {
+        let home = Path::new("/Users/u");
+        assert!(needs_sudo_fallback(Path::new("/Applications/Foo.app"), home));
+        assert!(!needs_sudo_fallback(Path::new("/Users/u/Applications/Foo.app"), home));
+        assert!(!needs_sudo_fallback(Path::new("/Users/u/Library/Caches/Foo"), home));
+        assert!(!needs_sudo_fallback(Path::new("/Library/Foo"), home));
+        assert!(needs_sudo_fallback(Path::new("/Applications/Foo.app"), Path::new("")));
+    }
 
     #[test]
     fn test_app_preview_lines_format() {

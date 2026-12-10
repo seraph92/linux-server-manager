@@ -48,6 +48,7 @@ pub struct CleanupItem {
 }
 
 impl CleanupItem {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: &'static str,
         title: impl Into<String>,
@@ -132,8 +133,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
     if !path.exists() {
         return 0;
     }
-    let q = shell_quote(&path.to_string_lossy());
-    run_shell(&format!("du -sk {} 2>/dev/null", q))
+    run_cmd("du", &["-sk", &path.to_string_lossy()])
         .map(|s| parse_du_sk_kb(&s))
         .unwrap_or(0)
 }
@@ -547,6 +547,65 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
     items
 }
 
+/// 경로 자신의 mtime (실패 시 None)
+fn mtime_of(path: &Path) -> Option<SystemTime> {
+    std::fs::symlink_metadata(path).ok()?.modified().ok()
+}
+
+/// 빌드 산출물(artifact)과 그 프로젝트(project)의 "최근 활동 시각"을 추정.
+/// 디렉터리 mtime은 하위 항목 추가/삭제 시에만 갱신되므로, 아래 항목들의 mtime 중 최댓값을 사용한다.
+/// - 프로젝트 루트의 직속 항목 (Cargo.toml, package.json, lock 파일, src/ 등)
+/// - 산출물 디렉터리 및 그 하위 2단계까지의 항목 (target/debug/deps 등, 단계별 최대 200개)
+fn newest_activity(project: &Path, artifact: &Path) -> Option<SystemTime> {
+    const MAX_PER_DIR: usize = 200;
+    let mut newest = mtime_of(artifact);
+    let mut bump = |t: Option<SystemTime>| {
+        if let Some(t) = t {
+            if newest.is_none_or(|n| t > n) {
+                newest = Some(t);
+            }
+        }
+    };
+
+    if let Ok(entries) = std::fs::read_dir(project) {
+        for e in entries.flatten().take(MAX_PER_DIR) {
+            if e.path() != artifact {
+                bump(mtime_of(&e.path()));
+            }
+        }
+    }
+
+    let mut level: Vec<PathBuf> = vec![artifact.to_path_buf()];
+    for _ in 0..2 {
+        let mut next = Vec::new();
+        for dir in &level {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            for e in entries.flatten().take(MAX_PER_DIR) {
+                let p = e.path();
+                bump(mtime_of(&p));
+                if e.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    next.push(p);
+                }
+            }
+        }
+        level = next;
+    }
+    newest
+}
+
+/// 프로젝트/산출물 활동 시각 기준으로 days일 이상 사용되지 않았는지 판정
+fn artifact_unused_for_days(project: &Path, artifact: &Path, days: u64) -> bool {
+    let Some(t) = newest_activity(project, artifact) else {
+        return false;
+    };
+    SystemTime::now()
+        .duration_since(t)
+        .map(|d| d >= Duration::from_secs(days * 86400))
+        .unwrap_or(false)
+}
+
 fn is_older_than_days(path: &Path, days: u64) -> bool {
     let Ok(meta) = std::fs::metadata(path) else {
         return false;
@@ -787,7 +846,7 @@ fn collect_build_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
             _ => false,
         };
         if is_target_kind {
-            if is_older_than_days(&p, 30) {
+            if artifact_unused_for_days(dir, &p, 30) {
                 out.push(p);
             }
             continue;
@@ -1171,6 +1230,58 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn set_age_days(path: &Path, days: u64) {
+        let t = SystemTime::now() - Duration::from_secs(days * 86400);
+        let f = std::fs::File::open(path).unwrap();
+        f.set_modified(t).unwrap();
+    }
+
+    fn make_old_cargo_project(root: &Path) -> PathBuf {
+        let proj = root.join("proj");
+        let deps = proj.join("target/debug/deps");
+        std::fs::create_dir_all(&deps).unwrap();
+        std::fs::write(proj.join("Cargo.toml"), "[package]").unwrap();
+        std::fs::write(deps.join("libx.rlib"), "x").unwrap();
+        for p in [
+            deps.join("libx.rlib"),
+            deps.clone(),
+            proj.join("target/debug"),
+            proj.join("target"),
+            proj.join("Cargo.toml"),
+            proj.clone(),
+        ] {
+            set_age_days(&p, 60);
+        }
+        proj
+    }
+
+    #[test]
+    fn build_artifact_old_project_is_detected() {
+        let tmp = std::env::temp_dir().join(format!("lsm-art-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let proj = make_old_cargo_project(&tmp);
+        assert!(artifact_unused_for_days(&proj, &proj.join("target"), 30));
+        let mut found = Vec::new();
+        collect_build_dirs(&tmp, 0, 4, &mut found);
+        assert_eq!(found, vec![proj.join("target")]);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn build_artifact_recent_inner_activity_is_kept() {
+        let tmp = std::env::temp_dir().join(format!("lsm-art-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let proj = make_old_cargo_project(&tmp);
+        // target/ 자체는 오래됐지만 target/debug/deps 가 최근 갱신됨 (활성 프로젝트)
+        set_age_days(&proj.join("target/debug/deps"), 1);
+        assert!(!artifact_unused_for_days(&proj, &proj.join("target"), 30));
+        // 소스 매니페스트가 최근 수정된 경우도 유지
+        set_age_days(&proj.join("target/debug/deps"), 60);
+        set_age_days(&proj.join("Cargo.toml"), 2);
+        assert!(!artifact_unused_for_days(&proj, &proj.join("target"), 30));
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 
     #[test]
     fn test_parse_du_sk_kb_and_tmutil() {
