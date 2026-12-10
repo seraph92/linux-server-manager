@@ -6,7 +6,9 @@ use ratatui::widgets::{Block, Borders, Paragraph, Row, Table, TableState};
 use ratatui::Frame;
 
 use crate::i18n::{is_ko, tr};
-use crate::sys::{command_exists, contains_ci, fit_width, is_macos, run_cmd, run_shell, shell_quote};
+use crate::sys::{
+    command_exists, contains_ci, fit_width, is_macos, run_cmd, run_shell, shell_quote,
+};
 use crate::tabs::{clamp_cursor, move_cursor, DialogKind, PendingAction, TabNavKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,7 +164,8 @@ impl PackagesTab {
                 }
                 match self.view_mode {
                     PkgViewMode::Upgradable => {
-                        if let Some(txt) = run_cmd("brew", &["outdated", "--formula", "--verbose"]) {
+                        if let Some(txt) = run_cmd("brew", &["outdated", "--formula", "--verbose"])
+                        {
                             for line in txt.lines() {
                                 if let Some(entry) = parse_brew_outdated_line(line, false) {
                                     if contains_ci(&entry.name, &self.filter) {
@@ -182,7 +185,9 @@ impl PackagesTab {
                         }
                     }
                     PkgViewMode::Installed => {
-                        if let Some(txt) = run_shell("brew list --formula --versions 2>/dev/null | head -n 150") {
+                        if let Some(txt) =
+                            run_shell("brew list --formula --versions 2>/dev/null | head -n 150")
+                        {
                             for line in txt.lines() {
                                 let cols: Vec<&str> = line.split_whitespace().collect();
                                 if cols.len() >= 2 && contains_ci(cols[0], &self.filter) {
@@ -196,7 +201,9 @@ impl PackagesTab {
                                 }
                             }
                         }
-                        if let Some(txt) = run_shell("brew list --cask --versions 2>/dev/null | head -n 150") {
+                        if let Some(txt) =
+                            run_shell("brew list --cask --versions 2>/dev/null | head -n 150")
+                        {
                             for line in txt.lines() {
                                 let cols: Vec<&str> = line.split_whitespace().collect();
                                 if cols.len() >= 2 && contains_ci(cols[0], &self.filter) {
@@ -205,7 +212,11 @@ impl PackagesTab {
                                         cur_ver: cols[1..].join(" "),
                                         new_ver: "-".to_string(),
                                         arch: "cask".to_string(),
-                                        suite: tr("Homebrew Cask (GUI App)", "Homebrew Cask (GUI 앱)").to_string(),
+                                        suite: tr(
+                                            "Homebrew Cask (GUI App)",
+                                            "Homebrew Cask (GUI 앱)",
+                                        )
+                                        .to_string(),
                                     });
                                 }
                             }
@@ -214,20 +225,27 @@ impl PackagesTab {
                 }
             }
             PkgManager::Dnf | PkgManager::Yum => {
-                let mgr = if self.manager == PkgManager::Dnf { "dnf" } else { "yum" };
+                let mgr = if self.manager == PkgManager::Dnf {
+                    "dnf"
+                } else {
+                    "yum"
+                };
                 if let Some(txt) = run_cmd(mgr, &["check-update", "-q"]) {
                     for line in txt.lines() {
                         let cols: Vec<&str> = line.split_whitespace().collect();
-                        if cols.len() >= 3 && cols[0] != "Last" && cols[0] != "Obsoleting"
-                            && contains_ci(cols[0], &self.filter) {
-                                self.items.push(PkgEntry {
-                                    name: cols[0].to_string(),
-                                    cur_ver: "installed".to_string(),
-                                    new_ver: cols[1].to_string(),
-                                    arch: "-".to_string(),
-                                    suite: cols[2].to_string(),
-                                });
-                            }
+                        if cols.len() >= 3
+                            && cols[0] != "Last"
+                            && cols[0] != "Obsoleting"
+                            && contains_ci(cols[0], &self.filter)
+                        {
+                            self.items.push(PkgEntry {
+                                name: cols[0].to_string(),
+                                cur_ver: "installed".to_string(),
+                                new_ver: cols[1].to_string(),
+                                arch: "-".to_string(),
+                                suite: cols[2].to_string(),
+                            });
+                        }
                     }
                 }
             }
@@ -248,7 +266,9 @@ impl PackagesTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status(tr("Refreshed package list.", "패키지 목록을 새로고침했습니다.").to_string())
+                PendingAction::Status(
+                    tr("Refreshed package list.", "패키지 목록을 새로고침했습니다.").to_string(),
+                )
             }
             TabNavKey::Char('v') => {
                 self.view_mode = match self.view_mode {
@@ -258,7 +278,11 @@ impl PackagesTab {
                 self.cursor = 0;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Switched package view mode.", "패키지 조회 모드를 전환했습니다.").to_string(),
+                    tr(
+                        "Switched package view mode.",
+                        "패키지 조회 모드를 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
@@ -283,14 +307,22 @@ impl PackagesTab {
                         .to_string(),
                     ),
                 },
-                PkgManager::Apt => PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
-                    script: "apt update".to_string(),
-                    privileged: true,
-                    reload_active_tab: true,
-                    status_after: Some(tr("apt update complete.", "apt update 완료.").to_string()),
-                })),
+                PkgManager::Apt => {
+                    PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
+                        script: "apt update".to_string(),
+                        privileged: true,
+                        reload_active_tab: true,
+                        status_after: Some(
+                            tr("apt update complete.", "apt update 완료.").to_string(),
+                        ),
+                    }))
+                }
                 PkgManager::Dnf | PkgManager::Yum => {
-                    let mgr = if self.manager == PkgManager::Dnf { "dnf" } else { "yum" };
+                    let mgr = if self.manager == PkgManager::Dnf {
+                        "dnf"
+                    } else {
+                        "yum"
+                    };
                     PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                         script: format!("{} makecache", mgr),
                         privileged: true,
@@ -304,20 +336,28 @@ impl PackagesTab {
             },
             TabNavKey::Char('U') => PendingAction::NeedConfirm {
                 message: if is_ko() {
-                    format!("업그레이드 가능한 전체 패키지({}개)를 일괄 업그레이드하시겠습니까?", total)
+                    format!(
+                        "업그레이드 가능한 전체 패키지({}개)를 일괄 업그레이드하시겠습니까?",
+                        total
+                    )
                 } else {
                     format!("Upgrade all {} upgradable packages?", total)
                 },
                 kind: DialogKind::PkgUpgradeAll,
             },
-            TabNavKey::Char('s') => target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
-                message: if is_ko() {
-                    format!("선택한 '{}' 패키지를 최신 버전으로 업데이트하시겠습니까?", t)
-                } else {
-                    format!("Upgrade selected package '{}'?", t)
-                },
-                kind: DialogKind::PkgUpgradeOne(t),
-            }),
+            TabNavKey::Char('s') => {
+                target.map_or(PendingAction::None, |t| PendingAction::NeedConfirm {
+                    message: if is_ko() {
+                        format!(
+                            "선택한 '{}' 패키지를 최신 버전으로 업데이트하시겠습니까?",
+                            t
+                        )
+                    } else {
+                        format!("Upgrade selected package '{}'?", t)
+                    },
+                    kind: DialogKind::PkgUpgradeOne(t),
+                })
+            }
             TabNavKey::Char('i') => PendingAction::NeedInput {
                 title: tr(
                     "Enter package name(s) to install (space-separated)",
@@ -330,7 +370,11 @@ impl PackagesTab {
             TabNavKey::Char('x') => {
                 let def = target.unwrap_or_default();
                 PendingAction::NeedInput {
-                    title: tr("Confirm package name to remove", "삭제(remove)할 패키지 이름 확인").to_string(),
+                    title: tr(
+                        "Confirm package name to remove",
+                        "삭제(remove)할 패키지 이름 확인",
+                    )
+                    .to_string(),
                     initial: def,
                     kind: DialogKind::PkgRemove,
                 }
@@ -385,40 +429,81 @@ impl PackagesTab {
         let mode_str = match self.view_mode {
             PkgViewMode::Upgradable => {
                 if is_ko() {
-                    format!("[업데이트 가능 ({}개 / 보안 {}개)] (v: 설치됨 보기)", self.items.len(), self.sec_count)
+                    format!(
+                        "[업데이트 가능 ({}개 / 보안 {}개)] (v: 설치됨 보기)",
+                        self.items.len(),
+                        self.sec_count
+                    )
                 } else {
-                    format!("[Upgradable ({} / Security {})] (v: Installed)", self.items.len(), self.sec_count)
+                    format!(
+                        "[Upgradable ({} / Security {})] (v: Installed)",
+                        self.items.len(),
+                        self.sec_count
+                    )
                 }
             }
             PkgViewMode::Installed => {
                 if is_ko() {
-                    format!("[설치된 패키지 (전체 {}개 중 상위)] (v: 업데이트 보기)", self.total_installed)
+                    format!(
+                        "[설치된 패키지 (전체 {}개 중 상위)] (v: 업데이트 보기)",
+                        self.total_installed
+                    )
                 } else {
-                    format!("[Installed Packages (top of {})] (v: Upgradable)", self.total_installed)
+                    format!(
+                        "[Installed Packages (top of {})] (v: Upgradable)",
+                        self.total_installed
+                    )
                 }
             }
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(tr(" Installed: ", " 전체 설치: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Installed: ", " 전체 설치: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(if is_ko() {
                     format!("{}개  │  ", self.total_installed)
                 } else {
                     format!("{}  │  ", self.total_installed)
                 }),
-                Span::styled(tr("Reboot: ", "재부팅: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::styled(
-                    if reboot_needed { tr("⚠ Required", "⚠ 필요") } else { tr("Not needed", "불필요") },
-                    Style::default().fg(if reboot_needed { Color::Red } else { Color::Green }),
+                    tr("Reboot: ", "재부팅: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    if reboot_needed {
+                        tr("⚠ Required", "⚠ 필요")
+                    } else {
+                        tr("Not needed", "불필요")
+                    },
+                    Style::default().fg(if reboot_needed {
+                        Color::Red
+                    } else {
+                        Color::Green
+                    }),
                 ),
                 Span::raw(format!(
                     "  │  {}: {}",
                     tr("Filter", "검색"),
-                    if self.filter.is_empty() { tr("None", "없음") } else { &self.filter }
+                    if self.filter.is_empty() {
+                        tr("None", "없음")
+                    } else {
+                        &self.filter
+                    }
                 )),
             ]),
             Line::from(vec![
-                Span::styled(tr(" View Mode: ", " 조회 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" View Mode: ", " 조회 모드: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(mode_str),
             ]),
         ])
@@ -446,9 +531,11 @@ impl PackagesTab {
                 Row::new(vec![
                     ratatui::widgets::Cell::from(fit_width(&p.name, 26)),
                     ratatui::widgets::Cell::from(fit_width(&p.cur_ver, 20)),
-                    ratatui::widgets::Cell::from(fit_width(&p.new_ver, 20)).style(Style::default().fg(Color::Green)),
+                    ratatui::widgets::Cell::from(fit_width(&p.new_ver, 20))
+                        .style(Style::default().fg(Color::Green)),
                     ratatui::widgets::Cell::from(fit_width(&p.arch, 8)),
-                    ratatui::widgets::Cell::from(p.suite.clone()).style(Style::default().fg(suite_col)),
+                    ratatui::widgets::Cell::from(p.suite.clone())
+                        .style(Style::default().fg(suite_col)),
                 ])
             })
             .collect();
@@ -471,7 +558,11 @@ impl PackagesTab {
                 tr("TYPE/ARCH", "구분/ARCH"),
                 tr("REPO / SUMMARY", "저장소/설명"),
             ])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
@@ -582,7 +673,10 @@ mod tests {
 
     #[test]
     fn test_parse_apt_and_brew_lines() {
-        let apt = parse_apt_upgradable_line("openssl/jammy-security 3.0.2-0ubuntu1.15 amd64 [upgradable from: 3.0.2-0ubuntu1.14]").unwrap();
+        let apt = parse_apt_upgradable_line(
+            "openssl/jammy-security 3.0.2-0ubuntu1.15 amd64 [upgradable from: 3.0.2-0ubuntu1.14]",
+        )
+        .unwrap();
         assert_eq!(apt.name, "openssl");
         assert_eq!(apt.suite, "jammy-security");
         assert_eq!(apt.new_ver, "3.0.2-0ubuntu1.15");

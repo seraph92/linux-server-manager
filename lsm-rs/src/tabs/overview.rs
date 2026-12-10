@@ -125,7 +125,8 @@ impl OverviewTab {
 
         self.sys.refresh_cpu_usage();
         self.sys.refresh_memory();
-        self.sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+        self.sys
+            .refresh_processes(sysinfo::ProcessesToUpdate::All, true);
         self.disks.refresh(true);
         self.networks.refresh(true);
 
@@ -242,8 +243,11 @@ impl OverviewTab {
                 self.net_ifaces.clear();
                 self.refresh();
                 PendingAction::Status(
-                    tr("Refreshed resource & GPU metrics.", "리소스 및 GPU 데이터를 새로고침했습니다.")
-                        .to_string(),
+                    tr(
+                        "Refreshed resource & GPU metrics.",
+                        "리소스 및 GPU 데이터를 새로고침했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('c') | TabNavKey::Char('C') => PendingAction::ShowDetail {
@@ -275,7 +279,7 @@ impl OverviewTab {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(4), // 시스템 요약
+                Constraint::Length(4),                                      // 시스템 요약
                 Constraint::Length(6), // CPU/RAM/Swap/IO 게이지
                 Constraint::Length(3 + self.gpus.len().min(2) as u16), // GPU
                 Constraint::Length(3 + self.disk_rows.len().max(1) as u16), // 디스크 & 네트워크
@@ -290,17 +294,47 @@ impl OverviewTab {
             .unwrap_or_else(|| "N/A".to_string());
         let summary_text = vec![
             Line::from(vec![
-                Span::styled("OS: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                Span::raw(format!("{} ({} {})  │  ", self.os_name, tr("Kernel", "커널"), self.kernel)),
-                Span::styled(tr("Uptime: ", "가동시간: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "OS: ",
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::raw(format!(
+                    "{} ({} {})  │  ",
+                    self.os_name,
+                    tr("Kernel", "커널"),
+                    self.kernel
+                )),
+                Span::styled(
+                    tr("Uptime: ", "가동시간: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(&self.uptime_str),
             ]),
             Line::from(vec![
-                Span::styled("Load Avg: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "Load Avg: ",
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(format!("{}  │  ", self.load_avg)),
-                Span::styled(tr("Cores: ", "코어: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr("Cores: ", "코어: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(format!("{}  │  ", self.cpu_cores)),
-                Span::styled(tr("CPU Temp: ", "CPU 온도: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr("CPU Temp: ", "CPU 온도: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(temp_str),
                 Span::raw(format!(
                     "  │  {} ↓ {} / ↑ {}  │  {} R {} / W {}",
@@ -323,7 +357,10 @@ impl OverviewTab {
 
         // 2. CPU / RAM / Swap 게이지
         let gauge_block = Block::default()
-            .title(tr(" Real-Time Resources (CPU / RAM / Swap) ", " 실시간 리소스 (CPU / RAM / Swap) "))
+            .title(tr(
+                " Real-Time Resources (CPU / RAM / Swap) ",
+                " 실시간 리소스 (CPU / RAM / Swap) ",
+            ))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray));
         let inner = gauge_block.inner(chunks[1]);
@@ -343,7 +380,11 @@ impl OverviewTab {
         let cpu_g = Gauge::default()
             .gauge_style(Style::default().fg(cpu_color).bg(Color::DarkGray))
             .percent(self.cpu_pct.min(100))
-            .label(format!("{}: {}%", tr("CPU Usage", "CPU 사용률"), self.cpu_pct));
+            .label(format!(
+                "{}: {}%",
+                tr("CPU Usage", "CPU 사용률"),
+                self.cpu_pct
+            ));
         f.render_widget(cpu_g, g_rows[0]);
 
         let ram_pct = ((self.ram_used as f64 / self.ram_total as f64) * 100.0).round() as u16;
@@ -375,7 +416,11 @@ impl OverviewTab {
         f.render_widget(swap_g, g_rows[2]);
 
         let iface_line = if self.net_ifaces.is_empty() {
-            tr("Checking active network interfaces...", "활성 네트워크 인터페이스 확인 중").to_string()
+            tr(
+                "Checking active network interfaces...",
+                "활성 네트워크 인터페이스 확인 중",
+            )
+            .to_string()
         } else {
             self.net_ifaces
                 .iter()
@@ -393,7 +438,10 @@ impl OverviewTab {
 
         // 3. GPU 섹션
         let gpu_lines: Vec<Line> = if self.gpus.is_empty() {
-            vec![Line::from(tr(" No GPU detected.", " 감지된 GPU 정보가 없습니다."))]
+            vec![Line::from(tr(
+                " No GPU detected.",
+                " 감지된 GPU 정보가 없습니다.",
+            ))]
         } else {
             self.gpus
                 .iter()
@@ -411,7 +459,12 @@ impl OverviewTab {
                         .unwrap_or_default();
                     Line::from(vec![
                         Span::styled(" • ", Style::default().fg(Color::Cyan)),
-                        Span::styled(&g.model, Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            &g.model,
+                            Style::default()
+                                .fg(Color::Yellow)
+                                .add_modifier(Modifier::BOLD),
+                        ),
                         Span::raw(format!("  {} {}", g.detail, util)),
                     ])
                 })
@@ -420,7 +473,10 @@ impl OverviewTab {
         f.render_widget(
             Paragraph::new(gpu_lines).block(
                 Block::default()
-                    .title(tr(" Graphics Card (GPU) [v: Details] ", " 그래픽 카드 (GPU) [v: 상세] "))
+                    .title(tr(
+                        " Graphics Card (GPU) [v: Details] ",
+                        " 그래픽 카드 (GPU) [v: 상세] ",
+                    ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -429,14 +485,20 @@ impl OverviewTab {
 
         // 4. 마운트 파티션 사용량
         let disk_lines: Vec<Line> = if self.disk_rows.is_empty() {
-            vec![Line::from(tr(" No mounted disks found", " 마운트된 디스크 정보 없음"))]
+            vec![Line::from(tr(
+                " No mounted disks found",
+                " 마운트된 디스크 정보 없음",
+            ))]
         } else {
             self.disk_rows
                 .iter()
                 .map(|d| {
                     let c = pct_color(d.pct);
                     Line::from(vec![
-                        Span::styled(format!(" {:<20} ", fit_width(&d.mount, 20)), Style::default().add_modifier(Modifier::BOLD)),
+                        Span::styled(
+                            format!(" {:<20} ", fit_width(&d.mount, 20)),
+                            Style::default().add_modifier(Modifier::BOLD),
+                        ),
                         Span::styled(format!("{:>3}% ", d.pct), Style::default().fg(c)),
                         Span::raw(format!(
                             "({} / {})  [{}]",
@@ -451,7 +513,10 @@ impl OverviewTab {
         f.render_widget(
             Paragraph::new(disk_lines).block(
                 Block::default()
-                    .title(tr(" Disk Partitions ", " 디스크 파티션 사용량 (Partitions) "))
+                    .title(tr(
+                        " Disk Partitions ",
+                        " 디스크 파티션 사용량 (Partitions) ",
+                    ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -483,12 +548,25 @@ impl OverviewTab {
             ],
         )
         .header(
-            Row::new(vec!["PID", "USER", "CPU%", "MEM", tr("COMMAND", "명령어(COMMAND)")])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Row::new(vec![
+                "PID",
+                "USER",
+                "CPU%",
+                "MEM",
+                tr("COMMAND", "명령어(COMMAND)"),
+            ])
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
-                .title(tr(" Top CPU Processes ", " 상위 CPU 점유 프로세스 (Top Processes) "))
+                .title(tr(
+                    " Top CPU Processes ",
+                    " 상위 CPU 점유 프로세스 (Top Processes) ",
+                ))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -526,7 +604,9 @@ impl OverviewTab {
                 self.cpu_cores,
                 tr("c", "코어"),
                 self.cpu_pct,
-                self.cpu_temp.map(|t| format!(" ({}°C)", t)).unwrap_or_default()
+                self.cpu_temp
+                    .map(|t| format!(" ({}°C)", t))
+                    .unwrap_or_default()
             ),
             format!(
                 "RAM         : {} / {} ({}%)",
@@ -834,11 +914,19 @@ pub fn build_cpu_detail_report() -> String {
     ));
     s.push_str(&format!(
         "  • Intel VT-x (vmx) : {}\n",
-        if has_flag("vmx") { tr("Supported", "지원") } else { tr("Not supported", "미지원") }
+        if has_flag("vmx") {
+            tr("Supported", "지원")
+        } else {
+            tr("Not supported", "미지원")
+        }
     ));
     s.push_str(&format!(
         "  • AMD-V (svm)      : {}\n",
-        if has_flag("svm") { tr("Supported", "지원") } else { tr("Not supported", "미지원") }
+        if has_flag("svm") {
+            tr("Supported", "지원")
+        } else {
+            tr("Not supported", "미지원")
+        }
     ));
     s.push_str(&format!(
         "  • /dev/kvm         : {}\n",
@@ -849,9 +937,18 @@ pub fn build_cpu_detail_report() -> String {
         }
     ));
 
-    s.push_str(tr("\n[3. Compute / Security CPU Flags]\n", "\n[3. 연산/보안 CPU Flags]\n"));
-    for f in ["aes", "rdrand", "avx", "avx2", "fma", "avx512f", "nx", "smep", "smap"] {
-        s.push_str(&format!("  • {:<10} : {}\n", f, if has_flag(f) { "✔" } else { "✖" }));
+    s.push_str(tr(
+        "\n[3. Compute / Security CPU Flags]\n",
+        "\n[3. 연산/보안 CPU Flags]\n",
+    ));
+    for f in [
+        "aes", "rdrand", "avx", "avx2", "fma", "avx512f", "nx", "smep", "smap",
+    ] {
+        s.push_str(&format!(
+            "  • {:<10} : {}\n",
+            f,
+            if has_flag(f) { "✔" } else { "✖" }
+        ));
     }
 
     s.push_str(tr(

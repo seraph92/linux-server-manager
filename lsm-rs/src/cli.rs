@@ -3,7 +3,11 @@ use clap::{Parser, Subcommand};
 
 /// Linux & macOS Server Manager (LSM/MSM) Rust TUI & CLI
 #[derive(Parser, Debug)]
-#[command(name = "lsm-rs", version, about = "Linux & macOS Server Manager (Rust TUI & CLI)")]
+#[command(
+    name = "lsm-rs",
+    version,
+    about = "Linux & macOS Server Manager (Rust TUI & CLI)"
+)]
 pub struct Cli {
     /// Starting tab number (1:Overview, 2:Services, 3:Logs, 4:Network, 5:Docker, 6:Packages, 7:Security, 8:Storage, 9:Scheduler, 0:HDD/USB)
     #[arg(short = 't', long = "tab", default_value_t = 1, value_parser = clap::value_parser!(u8).range(0..=9))]

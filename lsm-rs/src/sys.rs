@@ -120,7 +120,11 @@ pub fn fit_width(s: &str, max_width: usize) -> String {
         return out;
     }
 
-    let target = if max_width > 2 { max_width - 2 } else { max_width };
+    let target = if max_width > 2 {
+        max_width - 2
+    } else {
+        max_width
+    };
     let mut out = String::new();
     let mut cur_w = 0usize;
     for ch in clean.chars() {

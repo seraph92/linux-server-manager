@@ -40,9 +40,8 @@
 ## P3 — 품질 / CI
 
 - [x] **P3-1. clippy 경고 6건 정리**
-- [~] **P3-2. CI에 `cargo fmt --check`, `cargo clippy -- -D warnings` 추가**
-  - clippy `-D warnings` 단계는 추가 완료.
-  - `cargo fmt` 미적용 상태(274곳 차이)라 fmt 일괄 적용은 로직 변경과 **별도 커밋**으로 진행 후 `cargo fmt --check` 단계 추가 예정.
+- [x] **P3-2. CI에 `cargo fmt --check`, `cargo clippy -- -D warnings` 추가**
+  - 로직 변경 커밋과 분리하여 `cargo fmt` 일괄 적용 커밋 후 CI에 포맷 검사 추가.
 - [x] **P3-3. 위험 로직 단위 테스트 추가** (크론 줄 제거, 빌드 산출물 판정, 마운트 매칭, CLI 플래그)
 
 ## P4 — 정리 (사소한 것)

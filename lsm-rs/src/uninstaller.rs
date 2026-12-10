@@ -42,8 +42,11 @@ impl InstalledAppInfo {
         ];
         if self.related_paths.is_empty() {
             lines.push(
-                tr("  (No related Library files found)", "  (탐지된 연관 Library 파일 없음)")
-                    .to_string(),
+                tr(
+                    "  (No related Library files found)",
+                    "  (탐지된 연관 Library 파일 없음)",
+                )
+                .to_string(),
             );
         } else {
             for (p, sz) in &self.related_paths {
@@ -137,7 +140,10 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
     }
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
     let home_path = Path::new(&home);
-    let app_roots = [PathBuf::from("/Applications"), home_path.join("Applications")];
+    let app_roots = [
+        PathBuf::from("/Applications"),
+        home_path.join("Applications"),
+    ];
 
     let mut app_paths = Vec::new();
     for root in &app_roots {
@@ -157,21 +163,22 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
     }
 
     // Group Containers / LaunchAgents 목록을 1회만 읽어 캐시
-    let extra_entries: Vec<(String, PathBuf)> = ["Library/Group Containers", "Library/LaunchAgents"]
-        .iter()
-        .flat_map(|sub| {
-            std::fs::read_dir(home_path.join(sub))
-                .ok()
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|e| {
-                    let p = e.path();
-                    let name = p.file_name()?.to_str()?.to_string();
-                    Some((name, p))
-                })
-        })
-        .collect();
+    let extra_entries: Vec<(String, PathBuf)> =
+        ["Library/Group Containers", "Library/LaunchAgents"]
+            .iter()
+            .flat_map(|sub| {
+                std::fs::read_dir(home_path.join(sub))
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|e| {
+                        let p = e.path();
+                        let name = p.file_name()?.to_str()?.to_string();
+                        Some((name, p))
+                    })
+            })
+            .collect();
 
     // CPU 코어 수에 맞춰 스레드 병렬 스캔
     let workers = std::thread::available_parallelism()
@@ -195,8 +202,12 @@ pub fn scan_installed_apps() -> Vec<InstalledAppInfo> {
                         .to_string();
                     let bundle_id = extract_bundle_id_fast(&p.join("Contents/Info.plist"));
                     let app_bytes = fast_dir_or_file_bytes(p);
-                    let related =
-                        find_related_paths_cached(home_path, &app_name, bundle_id.as_deref(), extra_ref);
+                    let related = find_related_paths_cached(
+                        home_path,
+                        &app_name,
+                        bundle_id.as_deref(),
+                        extra_ref,
+                    );
                     let rel_sum: u64 = related.iter().map(|(_, sz)| *sz).sum();
                     local.push(InstalledAppInfo {
                         name: app_name,
@@ -259,7 +270,10 @@ fn find_related_paths_cached(
         if plist.exists() {
             candidates.push(plist);
         }
-        let saved = home_path.join(format!("Library/Saved Application State/{}.savedState", bid));
+        let saved = home_path.join(format!(
+            "Library/Saved Application State/{}.savedState",
+            bid
+        ));
         if saved.exists() {
             candidates.push(saved);
         }
@@ -311,23 +325,40 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
         match res {
             Ok(_) => {
                 ok_cnt += 1;
-                logs.push(format!("✔ {}: {}", tr("Deleted", "삭제 완료"), target.display()));
+                logs.push(format!(
+                    "✔ {}: {}",
+                    tr("Deleted", "삭제 완료"),
+                    target.display()
+                ));
             }
             Err(e) if !needs_sudo_fallback(&target, &home_path) => {
                 // 홈 디렉터리 내부 잔여 파일은 sudo로 강제 삭제하지 않음
                 fail_cnt += 1;
-                logs.push(format!("✖ {}: {} ({})", tr("Delete failed", "삭제 실패"), target.display(), e));
+                logs.push(format!(
+                    "✖ {}: {} ({})",
+                    tr("Delete failed", "삭제 실패"),
+                    target.display(),
+                    e
+                ));
             }
             Err(_) => {
                 let path_str = target.to_string_lossy().to_string();
                 match sudo.run_privileged("rm", &["-rf", "--", &path_str]) {
                     Ok(out) if out.status.success() => {
                         ok_cnt += 1;
-                        logs.push(format!("✔ (sudo) {}: {}", tr("Deleted", "삭제 완료"), target.display()));
+                        logs.push(format!(
+                            "✔ (sudo) {}: {}",
+                            tr("Deleted", "삭제 완료"),
+                            target.display()
+                        ));
                     }
                     Ok(_) | Err(_) => {
                         fail_cnt += 1;
-                        logs.push(format!("✖ {}: {}", tr("Delete failed", "삭제 실패"), target.display()));
+                        logs.push(format!(
+                            "✖ {}: {}",
+                            tr("Delete failed", "삭제 실패"),
+                            target.display()
+                        ));
                     }
                 }
             }
@@ -374,10 +405,22 @@ pub fn uninstall_app_completely(app: &InstalledAppInfo, sudo: &mut SudoManager) 
 /// CLI `lsm-rs apps` 출력
 pub fn run_apps_cli() {
     if !is_macos() {
-        println!("{}", tr("Smart App Uninstaller is only available on macOS (.app bundles).", "앱 완전 삭제기(apps)는 macOS(.app 번들) 전용 기능입니다."));
+        println!(
+            "{}",
+            tr(
+                "Smart App Uninstaller is only available on macOS (.app bundles).",
+                "앱 완전 삭제기(apps)는 macOS(.app 번들) 전용 기능입니다."
+            )
+        );
         return;
     }
-    println!("{}", tr("━━ Scanning installed apps & related ~/Library usage... ━━", "━━ 설치된 앱 및 연관 Library 용량 스캔 중... ━━"));
+    println!(
+        "{}",
+        tr(
+            "━━ Scanning installed apps & related ~/Library usage... ━━",
+            "━━ 설치된 앱 및 연관 Library 용량 스캔 중... ━━"
+        )
+    );
     let apps = scan_installed_apps();
     println!(
         "\n{:<30} {:>10} {:>10} {:>10}  {}",
@@ -416,11 +459,23 @@ mod tests {
     #[test]
     fn sudo_fallback_only_for_app_bundles_outside_home() {
         let home = Path::new("/Users/u");
-        assert!(needs_sudo_fallback(Path::new("/Applications/Foo.app"), home));
-        assert!(!needs_sudo_fallback(Path::new("/Users/u/Applications/Foo.app"), home));
-        assert!(!needs_sudo_fallback(Path::new("/Users/u/Library/Caches/Foo"), home));
+        assert!(needs_sudo_fallback(
+            Path::new("/Applications/Foo.app"),
+            home
+        ));
+        assert!(!needs_sudo_fallback(
+            Path::new("/Users/u/Applications/Foo.app"),
+            home
+        ));
+        assert!(!needs_sudo_fallback(
+            Path::new("/Users/u/Library/Caches/Foo"),
+            home
+        ));
         assert!(!needs_sudo_fallback(Path::new("/Library/Foo"), home));
-        assert!(needs_sudo_fallback(Path::new("/Applications/Foo.app"), Path::new("")));
+        assert!(needs_sudo_fallback(
+            Path::new("/Applications/Foo.app"),
+            Path::new("")
+        ));
     }
 
     #[test]

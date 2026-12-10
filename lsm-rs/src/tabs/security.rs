@@ -72,7 +72,10 @@ impl SecurityTab {
                 );
             } else {
                 let msg = if is_ko() {
-                    format!("SIP (System Integrity Protection) 비활성화됨: {}", sip.trim())
+                    format!(
+                        "SIP (System Integrity Protection) 비활성화됨: {}",
+                        sip.trim()
+                    )
                 } else {
                     format!("SIP (System Integrity Protection) Disabled: {}", sip.trim())
                 };
@@ -113,7 +116,10 @@ impl SecurityTab {
             } else {
                 self.push(
                     FindingLevel::Warn,
-                    tr("Gatekeeper is disabled", "Gatekeeper가 비활성화되어 있습니다"),
+                    tr(
+                        "Gatekeeper is disabled",
+                        "Gatekeeper가 비활성화되어 있습니다",
+                    ),
                     15,
                 );
             }
@@ -170,7 +176,10 @@ impl SecurityTab {
             } else {
                 self.push(
                     FindingLevel::Ok,
-                    tr("Remote Login (SSH) daemon is disabled", "원격 로그인(SSH) 데몬 비활성 상태"),
+                    tr(
+                        "Remote Login (SSH) daemon is disabled",
+                        "원격 로그인(SSH) 데몬 비활성 상태",
+                    ),
                     0,
                 );
             }
@@ -199,15 +208,23 @@ impl SecurityTab {
                 );
             } else {
                 let msg = if is_ko() {
-                    format!("UID 0 슈퍼유저 계정 점검: root 외 계정 발견 ({})", uid0.join(" "))
+                    format!(
+                        "UID 0 슈퍼유저 계정 점검: root 외 계정 발견 ({})",
+                        uid0.join(" ")
+                    )
                 } else {
-                    format!("UID 0 superuser check: non-root accounts found ({})", uid0.join(" "))
+                    format!(
+                        "UID 0 superuser check: non-root accounts found ({})",
+                        uid0.join(" ")
+                    )
                 };
                 self.push(FindingLevel::Crit, &msg, 25);
             }
 
-            let sudoers = run_shell("awk -F: '/^(sudo|wheel):/{print $4}' /etc/group 2>/dev/null | tr '\\n' ' '")
-                .unwrap_or_default();
+            let sudoers = run_shell(
+                "awk -F: '/^(sudo|wheel):/{print $4}' /etc/group 2>/dev/null | tr '\\n' ' '",
+            )
+            .unwrap_or_default();
             let sudo_msg = if is_ko() {
                 format!("관리자(sudo/wheel) 그룹 소속 계정: {}", sudoers.trim())
             } else {
@@ -220,7 +237,10 @@ impl SecurityTab {
                 let pass_auth = find_sshd_opt(&sshd, "PasswordAuthentication");
                 let empty_pass = find_sshd_opt(&sshd, "PermitEmptyPasswords");
 
-                if matches!(root_login.as_deref(), Some("no") | Some("prohibit-password")) {
+                if matches!(
+                    root_login.as_deref(),
+                    Some("no") | Some("prohibit-password")
+                ) {
                     self.push(
                         FindingLevel::Ok,
                         tr(
@@ -232,7 +252,10 @@ impl SecurityTab {
                 } else {
                     self.push(
                         FindingLevel::Warn,
-                        tr("SSH Root login setting needs review", "SSH Root 로그인 설정 확인 필요"),
+                        tr(
+                            "SSH Root login setting needs review",
+                            "SSH Root 로그인 설정 확인 필요",
+                        ),
                         15,
                     );
                 }
@@ -248,20 +271,29 @@ impl SecurityTab {
                 } else {
                     self.push(
                         FindingLevel::Warn,
-                        tr("SSH password authentication is allowed", "SSH 패스워드 인증이 허용되어 있습니다"),
+                        tr(
+                            "SSH password authentication is allowed",
+                            "SSH 패스워드 인증이 허용되어 있습니다",
+                        ),
                         10,
                     );
                 }
                 if empty_pass.as_deref() == Some("yes") {
                     self.push(
                         FindingLevel::Crit,
-                        tr("SSH empty password login allowed", "SSH 빈 패스워드 로그인이 허용됨"),
+                        tr(
+                            "SSH empty password login allowed",
+                            "SSH 빈 패스워드 로그인이 허용됨",
+                        ),
                         25,
                     );
                 } else {
                     self.push(
                         FindingLevel::Ok,
-                        tr("SSH empty password login blocked", "SSH 빈 패스워드 로그인 차단됨"),
+                        tr(
+                            "SSH empty password login blocked",
+                            "SSH 빈 패스워드 로그인 차단됨",
+                        ),
                         0,
                     );
                 }
@@ -284,7 +316,10 @@ impl SecurityTab {
                         FindingLevel::Ok,
                         &format!(
                             "{} ({:o})",
-                            tr("/etc/passwd permissions secure", "/etc/passwd 파일 권한 안전"),
+                            tr(
+                                "/etc/passwd permissions secure",
+                                "/etc/passwd 파일 권한 안전"
+                            ),
                             mode
                         ),
                         0,
@@ -294,7 +329,10 @@ impl SecurityTab {
                         FindingLevel::Crit,
                         &format!(
                             "{} ({:o})",
-                            tr("/etc/passwd permissions too open", "/etc/passwd 파일 권한 과다"),
+                            tr(
+                                "/etc/passwd permissions too open",
+                                "/etc/passwd 파일 권한 과다"
+                            ),
                             mode
                         ),
                         15,
@@ -308,7 +346,10 @@ impl SecurityTab {
                         FindingLevel::Ok,
                         &format!(
                             "{} ({:o})",
-                            tr("/etc/shadow permissions secure", "/etc/shadow 파일 권한 안전"),
+                            tr(
+                                "/etc/shadow permissions secure",
+                                "/etc/shadow 파일 권한 안전"
+                            ),
                             mode
                         ),
                         0,
@@ -318,7 +359,10 @@ impl SecurityTab {
                         FindingLevel::Crit,
                         &format!(
                             "{} ({:o})",
-                            tr("/etc/shadow permissions too open", "/etc/shadow 파일 권한 과다"),
+                            tr(
+                                "/etc/shadow permissions too open",
+                                "/etc/shadow 파일 권한 과다"
+                            ),
                             mode
                         ),
                         20,
@@ -374,7 +418,10 @@ impl SecurityTab {
                 let msg = if is_ko() {
                     format!("최근 24시간 내 다수 SSH 로그인 실패({}건) 감지!", fail_cnt)
                 } else {
-                    format!("High number of failed SSH logins ({}) in last 24h!", fail_cnt)
+                    format!(
+                        "High number of failed SSH logins ({}) in last 24h!",
+                        fail_cnt
+                    )
                 };
                 self.push(FindingLevel::Crit, &msg, 10);
             }
@@ -400,15 +447,21 @@ impl SecurityTab {
                 self.loaded = false;
                 self.run_checks(true);
                 PendingAction::Status(
-                    tr("Re-ran security audit checks.", "보안 감사 점검을 다시 수행했습니다.")
-                        .to_string(),
+                    tr(
+                        "Re-ran security audit checks.",
+                        "보안 감사 점검을 다시 수행했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('u') => {
                 let script = if is_macos() {
                     format!(
                         "echo '=== {} ==='; last -15 2>/dev/null",
-                        tr("[Recent Logins (last -15)]", "[최근 로그인 이력 (last -15)]")
+                        tr(
+                            "[Recent Logins (last -15)]",
+                            "[최근 로그인 이력 (last -15)]"
+                        )
                     )
                 } else {
                     format!(
@@ -511,9 +564,15 @@ impl SecurityTab {
         };
         let gauge_block = Block::default()
             .title(if is_ko() {
-                format!(" 시스템 보안 감사 및 취약점 점검 (점수: {}/100, 점검시각: {}) ", self.score, self.checked_at)
+                format!(
+                    " 시스템 보안 감사 및 취약점 점검 (점수: {}/100, 점검시각: {}) ",
+                    self.score, self.checked_at
+                )
             } else {
-                format!(" System Security Audit & Hardening (Score: {}/100, Checked: {}) ", self.score, self.checked_at)
+                format!(
+                    " System Security Audit & Hardening (Score: {}/100, Checked: {}) ",
+                    self.score, self.checked_at
+                )
             })
             .borders(Borders::ALL)
             .border_style(Style::default().fg(Color::DarkGray));
@@ -558,19 +617,30 @@ impl SecurityTab {
 
         let sess_lines: Vec<Line> = if self.active_sessions.is_empty() {
             vec![Line::from(Span::styled(
-                tr(" (No active TTY/PTS login sessions)", " (현재 활성화된 로그인 세션이 없습니다)"),
+                tr(
+                    " (No active TTY/PTS login sessions)",
+                    " (현재 활성화된 로그인 세션이 없습니다)",
+                ),
                 Style::default().fg(Color::DarkGray),
             ))]
         } else {
             self.active_sessions
                 .iter()
-                .map(|s| Line::from(Span::styled(format!(" 👤 {}", s), Style::default().fg(Color::Cyan))))
+                .map(|s| {
+                    Line::from(Span::styled(
+                        format!(" 👤 {}", s),
+                        Style::default().fg(Color::Cyan),
+                    ))
+                })
                 .collect()
         };
         f.render_widget(
             Paragraph::new(sess_lines).block(
                 Block::default()
-                    .title(tr(" Active Sessions ", " 현재 접속 중인 세션 (Active Sessions) "))
+                    .title(tr(
+                        " Active Sessions ",
+                        " 현재 접속 중인 세션 (Active Sessions) ",
+                    ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -584,7 +654,10 @@ impl SecurityTab {
         let mut out = vec![if is_ko() {
             format!("━━ [7] 시스템 보안 감사 (종합 점수: {}/100) ━━", self.score)
         } else {
-            format!("━━ [7] Security Audit (Overall Score: {}/100) ━━", self.score)
+            format!(
+                "━━ [7] Security Audit (Overall Score: {}/100) ━━",
+                self.score
+            )
         }];
         for item in &self.findings {
             out.push(format!("  • {} {}", badge_text(item.level), item.message));

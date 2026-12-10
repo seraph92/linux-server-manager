@@ -114,7 +114,10 @@ impl NetworkTab {
                             .unwrap_or(tr("sudo req ([A])", "권한필요(A키:sudo인증)"))
                             .to_string(),
                     };
-                    let joined = format!("{} {} {} {}", entry.proto, entry.laddr, entry.raddr, entry.proc_info);
+                    let joined = format!(
+                        "{} {} {} {}",
+                        entry.proto, entry.laddr, entry.raddr, entry.proc_info
+                    );
                     if contains_ci(&joined, &self.filter) {
                         self.items.push(entry);
                     }
@@ -162,8 +165,11 @@ impl NetworkTab {
             )
             .unwrap_or_default();
             if contains_ci(&st, "enabled") {
-                tr("● macOS Application Firewall Enabled", "● macOS 응용 프로그램 방화벽 활성화됨")
-                    .to_string()
+                tr(
+                    "● macOS Application Firewall Enabled",
+                    "● macOS 응용 프로그램 방화벽 활성화됨",
+                )
+                .to_string()
             } else if !st.trim().is_empty() {
                 if is_ko() {
                     format!("○ macOS 응용 프로그램 방화벽 비활성 ({})", st.trim())
@@ -171,8 +177,11 @@ impl NetworkTab {
                     format!("○ macOS Application Firewall Disabled ({})", st.trim())
                 }
             } else {
-                tr("sudo required to check ([A] or [w])", "확인에 sudo 권한 필요 ([A] 또는 [w] 키)")
-                    .to_string()
+                tr(
+                    "sudo required to check ([A] or [w])",
+                    "확인에 sudo 권한 필요 ([A] 또는 [w] 키)",
+                )
+                .to_string()
             }
         } else if sudo.has_access() && command_exists("ufw") {
             let ufw_st = sudo
@@ -332,17 +341,39 @@ impl NetworkTab {
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(tr(" TCP Summary: ", " TCP 요약: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                Span::styled(format!("LISTEN {} ", self.listen_cnt), Style::default().fg(Color::Cyan)),
+                Span::styled(
+                    tr(" TCP Summary: ", " TCP 요약: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+                Span::styled(
+                    format!("LISTEN {} ", self.listen_cnt),
+                    Style::default().fg(Color::Cyan),
+                ),
                 Span::raw("│ "),
-                Span::styled(format!("ESTAB {} ", self.est_cnt), Style::default().fg(Color::Green)),
+                Span::styled(
+                    format!("ESTAB {} ", self.est_cnt),
+                    Style::default().fg(Color::Green),
+                ),
                 Span::raw("│ "),
-                Span::styled(format!("TIME-WAIT {} ", self.tw_cnt), Style::default().fg(Color::Yellow)),
+                Span::styled(
+                    format!("TIME-WAIT {} ", self.tw_cnt),
+                    Style::default().fg(Color::Yellow),
+                ),
                 Span::raw("│ "),
-                Span::styled(format!("CLOSE-WAIT {}", self.cw_cnt), Style::default().fg(Color::Red)),
+                Span::styled(
+                    format!("CLOSE-WAIT {}", self.cw_cnt),
+                    Style::default().fg(Color::Red),
+                ),
             ]),
             Line::from(vec![
-                Span::styled(tr(" Firewall   : ", " 방화벽  : "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Firewall   : ", " 방화벽  : "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(&self.fw_badge),
                 Span::raw(tr("  │  Filter: ", "  │  검색: ")),
                 Span::styled(filter_str, Style::default().fg(Color::Yellow)),
@@ -353,7 +384,10 @@ impl NetworkTab {
                 .title(if is_ko() {
                     format!(" 네트워크 연결 및 방화벽 (총 {}개 소켓) ", self.items.len())
                 } else {
-                    format!(" Network Connections & Firewall ({} sockets) ", self.items.len())
+                    format!(
+                        " Network Connections & Firewall ({} sockets) ",
+                        self.items.len()
+                    )
                 })
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
@@ -385,8 +419,18 @@ impl NetworkTab {
             ],
         )
         .header(
-            Row::new(vec!["PROTO", "STATE", tr("LOCAL ADDR:PORT", "로컬 주소:포트"), tr("REMOTE ADDR", "원격 주소"), tr("PROCESS/PID", "프로세스/PID")])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Row::new(vec![
+                "PROTO",
+                "STATE",
+                tr("LOCAL ADDR:PORT", "로컬 주소:포트"),
+                tr("REMOTE ADDR", "원격 주소"),
+                tr("PROCESS/PID", "프로세스/PID"),
+            ])
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
@@ -419,14 +463,23 @@ impl NetworkTab {
         self.load(sudo, true);
         let mut out = vec![
             if is_ko() {
-                format!("━━ [4] 네트워크 및 방화벽 (총 {}개 리스닝 소켓) ━━", self.items.len())
+                format!(
+                    "━━ [4] 네트워크 및 방화벽 (총 {}개 리스닝 소켓) ━━",
+                    self.items.len()
+                )
             } else {
-                format!("━━ [4] Network & Firewall ({} listening sockets) ━━", self.items.len())
+                format!(
+                    "━━ [4] Network & Firewall ({} listening sockets) ━━",
+                    self.items.len()
+                )
             },
             format!(
                 "{} : LISTEN={} ESTAB={} TIME-WAIT={} CLOSE-WAIT={}",
                 tr("TCP Summary", "TCP 요약"),
-                self.listen_cnt, self.est_cnt, self.tw_cnt, self.cw_cnt
+                self.listen_cnt,
+                self.est_cnt,
+                self.tw_cnt,
+                self.cw_cnt
             ),
             format!("{} : {}", tr("Firewall", "방화벽  "), self.fw_badge),
         ];

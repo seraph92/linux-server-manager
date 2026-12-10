@@ -91,7 +91,9 @@ impl SchedulerTab {
                 if let Ok(entries) = std::fs::read_dir("/etc/cron.d") {
                     for e in entries.flatten() {
                         let p = e.path();
-                        if p.is_file() && p.file_name().and_then(|n| n.to_str()) != Some(".placeholder") {
+                        if p.is_file()
+                            && p.file_name().and_then(|n| n.to_str()) != Some(".placeholder")
+                        {
                             if let Ok(txt) = std::fs::read_to_string(&p) {
                                 for line in txt.lines() {
                                     if let Some((usr, sched, cmd)) = parse_system_cron_line(line) {
@@ -148,13 +150,11 @@ impl SchedulerTab {
                             }
                         }
                     }
-                } else if let Some(txt) = run_shell(
-                    if is_ko() {
-                        "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"비활성(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
-                    } else {
-                        "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"Inactive(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
-                    },
-                ) {
+                } else if let Some(txt) = run_shell(if is_ko() {
+                    "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"비활성(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
+                } else {
+                    "LC_ALL=C systemctl list-timers --all --no-pager --no-legend 2>/dev/null | awk 'NF>=2 {unit=$(NF-1); act=$NF; next_t=($1==\"-\"?\"Inactive(-)\":$2\" \"$3); printf \"%s|%s|%s\\n\", unit, act, next_t}'"
+                }) {
                     for line in txt.lines() {
                         let cols: Vec<&str> = line.splitn(3, '|').collect();
                         if cols.len() == 3 {
@@ -186,7 +186,13 @@ impl SchedulerTab {
         match key {
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
                 self.loaded = false;
-                PendingAction::Status(tr("Refreshed schedule list.", "스케줄 목록을 새로고침했습니다.").to_string())
+                PendingAction::Status(
+                    tr(
+                        "Refreshed schedule list.",
+                        "스케줄 목록을 새로고침했습니다.",
+                    )
+                    .to_string(),
+                )
             }
             TabNavKey::Char('v') => {
                 self.mode = match self.mode {
@@ -196,7 +202,11 @@ impl SchedulerTab {
                 self.cursor = 0;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Switched scheduler view mode.", "스케줄 조회 모드를 전환했습니다.").to_string(),
+                    tr(
+                        "Switched scheduler view mode.",
+                        "스케줄 조회 모드를 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('a') if self.mode == SchedMode::Cron => PendingAction::NeedInput {
@@ -282,7 +292,10 @@ impl SchedulerTab {
                     if self.mode == SchedMode::Cron {
                         PendingAction::NeedConfirm {
                             message: if is_ko() {
-                                format!("선택한 명령어('{}')를 지금 즉시 테스트 실행하시겠습니까?", t.col3)
+                                format!(
+                                    "선택한 명령어('{}')를 지금 즉시 테스트 실행하시겠습니까?",
+                                    t.col3
+                                )
                             } else {
                                 format!("Test-run command '{}' right now?", t.col3)
                             },
@@ -291,7 +304,10 @@ impl SchedulerTab {
                     } else if !is_macos() && t.key_val != "-" && !t.key_val.is_empty() {
                         PendingAction::NeedConfirm {
                             message: if is_ko() {
-                                format!("타이머 대상 서비스('{}')를 지금 즉시 실행하시겠습니까?", t.key_val)
+                                format!(
+                                    "타이머 대상 서비스('{}')를 지금 즉시 실행하시겠습니까?",
+                                    t.key_val
+                                )
                             } else {
                                 format!("Trigger target service '{}' right now?", t.key_val)
                             },
@@ -328,7 +344,11 @@ impl SchedulerTab {
                         }
                     } else if is_macos() && Path::new(&t.key_val).exists() {
                         std::fs::read_to_string(&t.key_val).unwrap_or_else(|_| {
-                            format!("{}: {}", tr("Unable to read file", "파일을 읽을 수 없습니다"), t.key_val)
+                            format!(
+                                "{}: {}",
+                                tr("Unable to read file", "파일을 읽을 수 없습니다"),
+                                t.key_val
+                            )
                         })
                     } else {
                         let qk = shell_quote(&t.key_kind);
@@ -361,7 +381,10 @@ impl SchedulerTab {
         let mode_str = match self.mode {
             SchedMode::Cron => {
                 if is_ko() {
-                    format!("[Crontab 스케줄 모드 ({}개)] (v: 타이머/launchd 보기)", self.items.len())
+                    format!(
+                        "[Crontab 스케줄 모드 ({}개)] (v: 타이머/launchd 보기)",
+                        self.items.len()
+                    )
                 } else {
                     format!("[Crontab Mode ({})] (v: Timers/launchd)", self.items.len())
                 }
@@ -369,12 +392,18 @@ impl SchedulerTab {
             SchedMode::Timers => {
                 if is_macos() {
                     if is_ko() {
-                        format!("[macOS launchd plist 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                        format!(
+                            "[macOS launchd plist 모드 ({}개)] (v: Crontab 보기)",
+                            self.items.len()
+                        )
                     } else {
                         format!("[macOS launchd plists ({})] (v: Crontab)", self.items.len())
                     }
                 } else if is_ko() {
-                    format!("[systemd Timers 모드 ({}개)] (v: Crontab 보기)", self.items.len())
+                    format!(
+                        "[systemd Timers 모드 ({}개)] (v: Crontab 보기)",
+                        self.items.len()
+                    )
                 } else {
                     format!("[systemd Timers ({})] (v: Crontab)", self.items.len())
                 }
@@ -382,12 +411,20 @@ impl SchedulerTab {
         };
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(tr(" Mode: ", " 조회 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Mode: ", " 조회 모드: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(mode_str),
             ]))
             .block(
                 Block::default()
-                    .title(tr(" Scheduler & Automation (Crontab / Timers) ", " 스케줄러 및 자동화 작업 관리 (Scheduler) "))
+                    .title(tr(
+                        " Scheduler & Automation (Crontab / Timers) ",
+                        " 스케줄러 및 자동화 작업 관리 (Scheduler) ",
+                    ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             ),
@@ -396,11 +433,24 @@ impl SchedulerTab {
 
         let (headers, widths) = match self.mode {
             SchedMode::Cron => (
-                vec![tr("OWNER", "구분(OWNER)"), tr("SCHEDULE", "실행 주기(SCHEDULE)"), tr("COMMAND", "실행 명령어(COMMAND)")],
-                vec![Constraint::Length(20), Constraint::Length(22), Constraint::Min(20)],
+                vec![
+                    tr("OWNER", "구분(OWNER)"),
+                    tr("SCHEDULE", "실행 주기(SCHEDULE)"),
+                    tr("COMMAND", "실행 명령어(COMMAND)"),
+                ],
+                vec![
+                    Constraint::Length(20),
+                    Constraint::Length(22),
+                    Constraint::Min(20),
+                ],
             ),
             SchedMode::Timers => (
-                vec![tr("TIMER/LABEL", "타이머/라벨"), tr("PATH / NEXT", "경로 / 다음 실행"), tr("STATE / LAST", "상태 / 마지막"), tr("TARGET", "구분/대상")],
+                vec![
+                    tr("TIMER/LABEL", "타이머/라벨"),
+                    tr("PATH / NEXT", "경로 / 다음 실행"),
+                    tr("STATE / LAST", "상태 / 마지막"),
+                    tr("TARGET", "구분/대상"),
+                ],
                 vec![
                     Constraint::Length(34),
                     Constraint::Length(34),
@@ -416,8 +466,10 @@ impl SchedulerTab {
             .map(|item| {
                 if self.mode == SchedMode::Cron {
                     Row::new(vec![
-                        ratatui::widgets::Cell::from(fit_width(&item.col1, 20)).style(Style::default().fg(Color::Green)),
-                        ratatui::widgets::Cell::from(fit_width(&item.col2, 22)).style(Style::default().fg(Color::Yellow)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col1, 20))
+                            .style(Style::default().fg(Color::Green)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col2, 22))
+                            .style(Style::default().fg(Color::Yellow)),
                         ratatui::widgets::Cell::from(item.col3.clone()),
                     ])
                 } else {
@@ -432,7 +484,13 @@ impl SchedulerTab {
             .collect();
 
         let table = Table::new(rows, widths)
-            .header(Row::new(headers).style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)))
+            .header(
+                Row::new(headers).style(
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            )
             .block(
                 Block::default()
                     .borders(Borders::ALL)
@@ -468,7 +526,10 @@ impl SchedulerTab {
             format!("━━ [9] Scheduler (Total {}) ━━", self.items.len())
         }];
         for item in &self.items {
-            out.push(format!("  • {:<18} {:<18} {}", item.col1, item.col2, item.col3));
+            out.push(format!(
+                "  • {:<18} {:<18} {}",
+                item.col1, item.col2, item.col3
+            ));
         }
         out
     }
@@ -507,11 +568,16 @@ pub fn write_user_crontab(content: &str) -> Result<(), String> {
             .write_all(content.as_bytes())
             .map_err(|e| format!("crontab -: {}", e))?;
     }
-    let out = child.wait_with_output().map_err(|e| format!("crontab -: {}", e))?;
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("crontab -: {}", e))?;
     if out.status.success() {
         Ok(())
     } else {
-        Err(format!("crontab -: {}", String::from_utf8_lossy(&out.stderr).trim()))
+        Err(format!(
+            "crontab -: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ))
     }
 }
 
@@ -550,7 +616,9 @@ pub fn parse_user_cron_line(line: &str) -> Option<(String, String)> {
         return None;
     }
     if let Some((lhs, _)) = trimmed.split_once('=') {
-        if !lhs.contains(char::is_whitespace) && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        if !lhs.contains(char::is_whitespace)
+            && lhs.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
             return None;
         }
     }
@@ -580,13 +648,21 @@ pub fn parse_system_cron_line(line: &str) -> Option<(String, String, String)> {
         if cols.len() < 3 {
             return None;
         }
-        return Some((cols[1].to_string(), cols[0].to_string(), cols[2..].join(" ")));
+        return Some((
+            cols[1].to_string(),
+            cols[0].to_string(),
+            cols[2..].join(" "),
+        ));
     }
     let cols: Vec<&str> = trimmed.split_whitespace().collect();
     if cols.len() < 7 {
         return None;
     }
-    Some((cols[5].to_string(), cols[..5].join(" "), cols[6..].join(" ")))
+    Some((
+        cols[5].to_string(),
+        cols[..5].join(" "),
+        cols[6..].join(" "),
+    ))
 }
 
 #[cfg(test)]
@@ -621,7 +697,10 @@ mod tests {
         assert_eq!(parse_user_cron_line("PATH=/usr/bin"), None);
         assert_eq!(
             parse_user_cron_line("0 3 * * * /usr/local/bin/backup.sh --full"),
-            Some(("0 3 * * *".to_string(), "/usr/local/bin/backup.sh --full".to_string()))
+            Some((
+                "0 3 * * *".to_string(),
+                "/usr/local/bin/backup.sh --full".to_string()
+            ))
         );
         assert_eq!(
             parse_user_cron_line("@reboot /usr/bin/init-job"),
