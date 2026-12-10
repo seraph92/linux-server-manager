@@ -97,7 +97,8 @@ cargo build --release
 └── .github/workflows/         # GitHub Actions CI & 멀티 플랫폼 릴리즈 워크플로우
 ```
 
-> **Legacy Bash 에디션**: Rust 빌드 도구를 사용할 수 없는 최소 리눅스 서버 환경에서는 [`legacy/lsm.sh`](legacy/lsm.sh)를 별도 빌드 없이 바로 실행할 수 있습니다.
+> **Legacy Bash 에디션 (동결)**: Rust 빌드 도구를 사용할 수 없는 최소 리눅스 서버 환경에서는 [`legacy/lsm.sh`](legacy/lsm.sh)를 별도 빌드 없이 바로 실행할 수 있습니다.
+> 이 에디션은 **동결(frozen)** 상태로 신규 기능 및 수정이 더 이상 반영되지 않습니다. 모든 개발은 Rust 에디션(`lsm-rs`)에서 진행됩니다.
 
 ---
 

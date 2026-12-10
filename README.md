@@ -97,7 +97,8 @@ cargo build --release
 └── .github/workflows/         # GitHub Actions CI & multi-platform release workflows
 ```
 
-> **Legacy Bash Edition**: On minimal Linux servers without a Rust toolchain, [`legacy/lsm.sh`](legacy/lsm.sh) can be run directly with zero build dependencies.
+> **Legacy Bash Edition (frozen)**: On minimal Linux servers without a Rust toolchain, [`legacy/lsm.sh`](legacy/lsm.sh) can be run directly with zero build dependencies.
+> This edition is **frozen**: it receives no new features or fixes. All development happens in the Rust edition (`lsm-rs`).
 
 ---
 
