@@ -46,6 +46,39 @@ jobs:
       - name: Build release binary
         run: cargo build --release --workspace --locked --target ${{ matrix.target }}
 
+      - name: Verify binary (architecture + smoke test)
+        shell: bash
+        run: |
+          set -euo pipefail
+          BIN="target/${{ matrix.target }}/release/lsm-rs"
+          file "$BIN"
+          smoke() {
+            "$@" --version
+            "$@" --snapshot --tab 1 < /dev/null > /dev/null
+          }
+          case "${{ matrix.target }}" in
+            aarch64-apple-darwin)
+              lipo -archs "$BIN" | grep -qx arm64
+              smoke "$BIN"
+              ;;
+            x86_64-apple-darwin)
+              # Built on an Apple Silicon runner: check the slice, then run it under Rosetta 2
+              lipo -archs "$BIN" | grep -qx x86_64
+              if ! arch -x86_64 /usr/bin/true 2>/dev/null; then
+                sudo softwareupdate --install-rosetta --agree-to-license || true
+              fi
+              if arch -x86_64 /usr/bin/true 2>/dev/null; then
+                smoke arch -x86_64 "$BIN"
+              else
+                echo "::warning::Rosetta 2 unavailable; skipped x86_64 execution test (architecture verified only)"
+              fi
+              ;;
+            *-linux-musl)
+              file "$BIN" | grep -Eq 'statically linked|static-pie linked'
+              smoke "$BIN"
+              ;;
+          esac
+
       - name: Package tarball and SHA256
         shell: bash
         run: |
