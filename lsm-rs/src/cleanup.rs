@@ -8,7 +8,9 @@ use sysinfo::Disks;
 
 use crate::i18n::{is_ko, tr};
 use crate::sudo::SudoManager;
-use crate::sys::{command_exists, fit_width, format_bytes, is_macos, run_cmd, run_cmd_ok, run_shell, shell_quote};
+use crate::sys::{
+    command_exists, fit_width, format_bytes, is_macos, run_cmd, run_cmd_ok, run_shell, shell_quote,
+};
 
 /// 정리 항목의 안전 등급
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,12 +159,19 @@ pub fn scan_cleanup_items() -> Vec<CleanupItem> {
             let sz = dir_size_bytes(&brew_cache);
             let mut pv = Vec::new();
             if sz > 0 {
-                pv.push(format!("{:>10}  {}", format_bytes(sz), brew_cache.display()));
+                pv.push(format!(
+                    "{:>10}  {}",
+                    format_bytes(sz),
+                    brew_cache.display()
+                ));
             }
             items.push(
                 CleanupItem::new(
                     "brew_cache",
-                    tr("Homebrew Cache (brew cleanup)", "Homebrew 캐시 정리 (brew cleanup)"),
+                    tr(
+                        "Homebrew Cache (brew cleanup)",
+                        "Homebrew 캐시 정리 (brew cleanup)",
+                    ),
                     tr(
                         "Remove outdated downloaded Formula/Cask archives",
                         "다운로드된 구버전 Formula/Cask 설치 캐시 제거",
@@ -653,7 +662,14 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
                 if plist.is_file() {
                     if let Some(bid) = run_cmd(
                         "plutil",
-                        &["-extract", "CFBundleIdentifier", "raw", "-o", "-", &plist.to_string_lossy()],
+                        &[
+                            "-extract",
+                            "CFBundleIdentifier",
+                            "raw",
+                            "-o",
+                            "-",
+                            &plist.to_string_lossy(),
+                        ],
                     ) {
                         let bid = bid.trim().to_lowercase();
                         if !bid.is_empty() {
@@ -691,7 +707,10 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
             if !is_bundle_id_dir_name(name) {
                 continue;
             }
-            let clean_id = name.strip_suffix(".savedState").unwrap_or(name).to_lowercase();
+            let clean_id = name
+                .strip_suffix(".savedState")
+                .unwrap_or(name)
+                .to_lowercase();
             if installed_ids.contains(&clean_id) {
                 continue;
             }
@@ -722,7 +741,12 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
 
     let cmd = targets
         .iter()
-        .map(|p| format!("rm -rf {} 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .map(|p| {
+            format!(
+                "rm -rf {} 2>/dev/null || true",
+                shell_quote(&p.to_string_lossy())
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ");
 
@@ -759,7 +783,15 @@ fn scan_app_leftovers(home_path: &Path) -> Option<CleanupItem> {
 
 /// 2) 오래된 프로젝트 빌드 산출물 (30일+ 미수정 target/, node_modules/, .venv/)
 fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
-    let scan_roots = ["work", "projects", "dev", "workspace", "src", "Documents", "Desktop"];
+    let scan_roots = [
+        "work",
+        "projects",
+        "dev",
+        "workspace",
+        "src",
+        "Documents",
+        "Desktop",
+    ];
     let mut found: Vec<PathBuf> = Vec::new();
     for dir_name in scan_roots {
         let root = home_path.join(dir_name);
@@ -793,7 +825,12 @@ fn scan_old_build_artifacts(home_path: &Path) -> Option<CleanupItem> {
 
     let cmd = found
         .iter()
-        .map(|p| format!("rm -rf {} 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .map(|p| {
+            format!(
+                "rm -rf {} 2>/dev/null || true",
+                shell_quote(&p.to_string_lossy())
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ");
 
@@ -862,7 +899,8 @@ fn collect_build_dirs(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<
 fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
     let candidates = [
         home_path.join("Library/Caches/Google/Chrome"),
-        home_path.join("Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage"),
+        home_path
+            .join("Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage"),
         home_path.join("Library/Caches/com.apple.Safari"),
         home_path.join("Library/Caches/company.thebrowser.Browser"),
         home_path.join("Library/Caches/Microsoft Edge"),
@@ -890,7 +928,12 @@ fn scan_browser_caches(home_path: &Path) -> Option<CleanupItem> {
 
     let cmd = targets
         .iter()
-        .map(|p| format!("rm -rf {}/* 2>/dev/null || true", shell_quote(&p.to_string_lossy())))
+        .map(|p| {
+            format!(
+                "rm -rf {}/* 2>/dev/null || true",
+                shell_quote(&p.to_string_lossy())
+            )
+        })
         .collect::<Vec<_>>()
         .join("; ");
 
@@ -950,7 +993,8 @@ fn scan_old_caches_by_app(home_path: &Path) -> (u64, Vec<String>) {
     ) else {
         return (0, Vec::new());
     };
-    let mut by_app: std::collections::HashMap<String, (u64, usize)> = std::collections::HashMap::new();
+    let mut by_app: std::collections::HashMap<String, (u64, usize)> =
+        std::collections::HashMap::new();
     let mut total = 0u64;
     for line in out.lines() {
         let Some((sz_s, path)) = line.split_once('|') else {
@@ -976,9 +1020,19 @@ fn scan_old_caches_by_app(home_path: &Path) -> (u64, Vec<String>) {
         .take(60)
         .map(|(app, sz, cnt)| {
             if is_ko() {
-                format!("{:>10}  ({:>5}개 파일)  ~/Library/Caches/{}", format_bytes(sz), cnt, app)
+                format!(
+                    "{:>10}  ({:>5}개 파일)  ~/Library/Caches/{}",
+                    format_bytes(sz),
+                    cnt,
+                    app
+                )
             } else {
-                format!("{:>10}  ({:>5} files)  ~/Library/Caches/{}", format_bytes(sz), cnt, app)
+                format!(
+                    "{:>10}  ({:>5} files)  ~/Library/Caches/{}",
+                    format_bytes(sz),
+                    cnt,
+                    app
+                )
             }
         })
         .collect();
@@ -1043,7 +1097,9 @@ pub fn execute_cleanup(items: &[CleanupItem], sudo: &mut SudoManager) -> Cleanup
 
 /// 정리 리포트를 사람 읽기 쉬운 텍스트로 포맷팅
 pub fn format_report_text(report: &CleanupReport) -> String {
-    let freed = report.after_free_bytes.saturating_sub(report.before_free_bytes);
+    let freed = report
+        .after_free_bytes
+        .saturating_sub(report.before_free_bytes);
     let mut s = String::new();
     if is_ko() {
         s.push_str("━━ 디스크 용량 확보 정리 결과 ━━\n\n");
@@ -1088,7 +1144,13 @@ pub fn format_report_text(report: &CleanupReport) -> String {
 
 /// CLI `lsm-rs clean [--dry-run] [--verbose]` 실행기
 pub fn run_clean_cli(dry_run: bool, verbose: bool) {
-    println!("{}", tr("━━ Scanning reclaimable disk space... ━━", "━━ 디스크 용량 확보 가능 항목 스캔 중... ━━"));
+    println!(
+        "{}",
+        tr(
+            "━━ Scanning reclaimable disk space... ━━",
+            "━━ 디스크 용량 확보 가능 항목 스캔 중... ━━"
+        )
+    );
     let mut items = scan_cleanup_items();
     let mut safe_total = 0u64;
     let mut all_total = 0u64;
@@ -1130,7 +1192,10 @@ pub fn run_clean_cli(dry_run: bool, verbose: bool) {
                 if is_ko() {
                     println!("       ... 외 {}개 항목", item.preview_lines.len() - 15);
                 } else {
-                    println!("       ... and {} more items", item.preview_lines.len() - 15);
+                    println!(
+                        "       ... and {} more items",
+                        item.preview_lines.len() - 15
+                    );
                 }
             }
         }
@@ -1285,7 +1350,10 @@ mod tests {
 
     #[test]
     fn test_parse_du_sk_kb_and_tmutil() {
-        assert_eq!(parse_du_sk_kb("2048\t/Users/test/Library/Caches\n"), 2048 * 1024);
+        assert_eq!(
+            parse_du_sk_kb("2048\t/Users/test/Library/Caches\n"),
+            2048 * 1024
+        );
         assert_eq!(parse_du_sk_kb(""), 0);
 
         let snaps = "\
@@ -1299,9 +1367,20 @@ com.apple.TimeMachine.2026-12-02-120000.local
 
     #[test]
     fn test_cleanup_item_default_selection_and_report() {
-        let safe_nonempty = CleanupItem::new("a", "Safe", "", RiskLevel::Safe, 1024, None, false, "true");
-        let safe_empty = CleanupItem::new("b", "Safe0", "", RiskLevel::Safe, 0, None, false, "true");
-        let confirm_item = CleanupItem::new("c", "Confirm", "", RiskLevel::Confirm, 4096, None, false, "true");
+        let safe_nonempty =
+            CleanupItem::new("a", "Safe", "", RiskLevel::Safe, 1024, None, false, "true");
+        let safe_empty =
+            CleanupItem::new("b", "Safe0", "", RiskLevel::Safe, 0, None, false, "true");
+        let confirm_item = CleanupItem::new(
+            "c",
+            "Confirm",
+            "",
+            RiskLevel::Confirm,
+            4096,
+            None,
+            false,
+            "true",
+        );
         assert!(safe_nonempty.selected);
         assert!(!safe_empty.selected);
         assert!(!confirm_item.selected);
@@ -1329,7 +1408,9 @@ com.apple.TimeMachine.2026-12-02-120000.local
     #[test]
     fn test_is_bundle_id_dir_name() {
         assert!(is_bundle_id_dir_name("com.spotify.client"));
-        assert!(is_bundle_id_dir_name("com.tinyspeck.slackmacgap.savedState"));
+        assert!(is_bundle_id_dir_name(
+            "com.tinyspeck.slackmacgap.savedState"
+        ));
         assert!(!is_bundle_id_dir_name("com.apple.Safari"));
         assert!(!is_bundle_id_dir_name("group.com.vendor.app"));
         assert!(!is_bundle_id_dir_name("Google"));

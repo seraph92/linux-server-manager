@@ -83,7 +83,12 @@ impl DockerTab {
         let ps_out = if use_sudo {
             sudo.run_privileged(
                 "docker",
-                &["ps", "-a", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}"],
+                &[
+                    "ps",
+                    "-a",
+                    "--format",
+                    "{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}",
+                ],
             )
             .ok()
             .filter(|o| o.status.success())
@@ -91,7 +96,12 @@ impl DockerTab {
         } else {
             run_cmd(
                 "docker",
-                &["ps", "-a", "--format", "{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}"],
+                &[
+                    "ps",
+                    "-a",
+                    "--format",
+                    "{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}",
+                ],
             )
         };
 
@@ -273,7 +283,10 @@ impl DockerTab {
             )))
             .block(
                 Block::default()
-                    .title(tr(" Docker Containers & Images ", " 도커 컨테이너 관리 (Docker) "))
+                    .title(tr(
+                        " Docker Containers & Images ",
+                        " 도커 컨테이너 관리 (Docker) ",
+                    ))
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
             );
@@ -287,17 +300,33 @@ impl DockerTab {
             .split(area);
 
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(tr(" Engine: ", " 도커 상태: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr(" Engine: ", " 도커 상태: "),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled("● Running", Style::default().fg(Color::Green)),
             Span::raw(if is_ko() {
-                format!("  │  컨테이너: {}개  │  로컬 이미지: {}개", self.items.len(), self.img_count)
+                format!(
+                    "  │  컨테이너: {}개  │  로컬 이미지: {}개",
+                    self.items.len(),
+                    self.img_count
+                )
             } else {
-                format!("  │  Containers: {}  │  Images: {}", self.items.len(), self.img_count)
+                format!(
+                    "  │  Containers: {}  │  Images: {}",
+                    self.items.len(),
+                    self.img_count
+                )
             }),
         ]))
         .block(
             Block::default()
-                .title(tr(" Docker Containers & Control ", " 도커 컨테이너 조회 및 제어 (Docker) "))
+                .title(tr(
+                    " Docker Containers & Control ",
+                    " 도커 컨테이너 조회 및 제어 (Docker) ",
+                ))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -318,8 +347,11 @@ impl DockerTab {
                     ratatui::widgets::Cell::from(fit_width(&c.id, 14)),
                     ratatui::widgets::Cell::from(fit_width(&c.name, 22)),
                     ratatui::widgets::Cell::from(fit_width(&c.image, 24)),
-                    ratatui::widgets::Cell::from(fit_width(&c.status, 22)).style(Style::default().fg(st_col)),
-                    ratatui::widgets::Cell::from(if c.ports.is_empty() { "-" } else { &c.ports }.to_string()),
+                    ratatui::widgets::Cell::from(fit_width(&c.status, 22))
+                        .style(Style::default().fg(st_col)),
+                    ratatui::widgets::Cell::from(
+                        if c.ports.is_empty() { "-" } else { &c.ports }.to_string(),
+                    ),
                 ])
             })
             .collect();
@@ -335,8 +367,18 @@ impl DockerTab {
             ],
         )
         .header(
-            Row::new(vec!["CONTAINER ID", tr("NAME", "이름(NAME)"), tr("IMAGE", "이미지(IMAGE)"), tr("STATUS", "상태(STATUS)"), tr("PORTS", "포트(PORTS)")])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Row::new(vec![
+                "CONTAINER ID",
+                tr("NAME", "이름(NAME)"),
+                tr("IMAGE", "이미지(IMAGE)"),
+                tr("STATUS", "상태(STATUS)"),
+                tr("PORTS", "포트(PORTS)"),
+            ])
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
@@ -373,7 +415,10 @@ impl DockerTab {
             self.state
         )];
         for c in &self.items {
-            out.push(format!("  • {} ({}) [{}] {}", c.name, c.image, c.status, c.ports));
+            out.push(format!(
+                "  • {} ({}) [{}] {}",
+                c.name, c.image, c.status, c.ports
+            ));
         }
         out
     }

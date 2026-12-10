@@ -149,7 +149,10 @@ impl HardwareTab {
                 }
             }
         } else {
-            if let Some(dtxt) = run_cmd("lsblk", &["-dn", "-e7", "-o", "NAME,TYPE,SIZE,TRAN,MODEL,SERIAL"]) {
+            if let Some(dtxt) = run_cmd(
+                "lsblk",
+                &["-dn", "-e7", "-o", "NAME,TYPE,SIZE,TRAN,MODEL,SERIAL"],
+            ) {
                 for line in dtxt.lines() {
                     let cols: Vec<&str> = line.split_whitespace().collect();
                     if cols.len() < 3 {
@@ -248,8 +251,11 @@ impl HardwareTab {
                 self.cursor = 0;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Switched hardware view mode.", "하드웨어 보기 모드를 전환했습니다.")
-                        .to_string(),
+                    tr(
+                        "Switched hardware view mode.",
+                        "하드웨어 보기 모드를 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Enter | TabNavKey::Char('i') => {
@@ -315,7 +321,13 @@ impl HardwareTab {
                 let disk_dev = target
                     .filter(|t| t.kind == "DISK")
                     .map(|t| t.key_val)
-                    .unwrap_or_else(|| if is_macos() { "/dev/disk0".to_string() } else { "/dev/sda".to_string() });
+                    .unwrap_or_else(|| {
+                        if is_macos() {
+                            "/dev/disk0".to_string()
+                        } else {
+                            "/dev/sda".to_string()
+                        }
+                    });
                 PendingAction::NeedSudoThen(Box::new(PendingAction::RunExternal {
                     script: format!("smartctl -H -i -A {}", shell_quote(&disk_dev)),
                     privileged: true,
@@ -336,12 +348,17 @@ impl HardwareTab {
                     status_after: None,
                 }
             }
-            TabNavKey::Char('p') | TabNavKey::Char('P') | TabNavKey::Char('h') | TabNavKey::Char('H') => {
-                PendingAction::ShowDetail {
-                    title: tr("System Hardware Detailed Specs", "시스템 전체 하드웨어 상세 스펙").to_string(),
-                    content: build_system_hw_report(sudo),
-                }
-            }
+            TabNavKey::Char('p')
+            | TabNavKey::Char('P')
+            | TabNavKey::Char('h')
+            | TabNavKey::Char('H') => PendingAction::ShowDetail {
+                title: tr(
+                    "System Hardware Detailed Specs",
+                    "시스템 전체 하드웨어 상세 스펙",
+                )
+                .to_string(),
+                content: build_system_hw_report(sudo),
+            },
             TabNavKey::Char('c') | TabNavKey::Char('C') => PendingAction::ShowDetail {
                 title: tr(
                     "CPU Architecture, Virtualization & Hardware Features",
@@ -379,9 +396,15 @@ impl HardwareTab {
         let mode_str = match self.mode {
             HwMode::All => {
                 if is_ko() {
-                    format!("[통합: 디스크({}개) + USB({}개)] (v: 모드 전환)", self.disk_cnt, self.usb_cnt)
+                    format!(
+                        "[통합: 디스크({}개) + USB({}개)] (v: 모드 전환)",
+                        self.disk_cnt, self.usb_cnt
+                    )
                 } else {
-                    format!("[All: Disks({}) + USB({})] (v: Switch Mode)", self.disk_cnt, self.usb_cnt)
+                    format!(
+                        "[All: Disks({}) + USB({})] (v: Switch Mode)",
+                        self.disk_cnt, self.usb_cnt
+                    )
                 }
             }
             HwMode::Disks => {
@@ -406,18 +429,34 @@ impl HardwareTab {
         };
         f.render_widget(
             Paragraph::new(Line::from(vec![
-                Span::styled(tr(" Mode: ", " 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Mode: ", " 모드: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(mode_str),
                 Span::raw("  │  "),
-                Span::styled("SMART: ", Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "SMART: ",
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(smart_str, Style::default().fg(Color::Green)),
             ]))
             .block(
                 Block::default()
                     .title(if is_ko() {
-                        format!(" 물리 디스크 및 USB 외부 디바이스 (총 {}개) ", self.items.len())
+                        format!(
+                            " 물리 디스크 및 USB 외부 디바이스 (총 {}개) ",
+                            self.items.len()
+                        )
                     } else {
-                        format!(" Physical Disks & USB Devices ({} total) ", self.items.len())
+                        format!(
+                            " Physical Disks & USB Devices ({} total) ",
+                            self.items.len()
+                        )
                     })
                     .borders(Borders::ALL)
                     .border_style(Style::default().fg(Color::DarkGray)),
@@ -438,8 +477,10 @@ impl HardwareTab {
                 };
                 Row::new(vec![
                     ratatui::widgets::Cell::from(fit_width(&item.dev_col, 14)),
-                    ratatui::widgets::Cell::from(fit_width(&item.type_col, 16)).style(Style::default().fg(tcol)),
-                    ratatui::widgets::Cell::from(fit_width(&item.size_spd, 10)).style(Style::default().fg(Color::Cyan)),
+                    ratatui::widgets::Cell::from(fit_width(&item.type_col, 16))
+                        .style(Style::default().fg(tcol)),
+                    ratatui::widgets::Cell::from(fit_width(&item.size_spd, 10))
+                        .style(Style::default().fg(Color::Cyan)),
                     ratatui::widgets::Cell::from(fit_width(&item.model, 24)),
                     ratatui::widgets::Cell::from(fit_width(&item.serial_id, 20)),
                     ratatui::widgets::Cell::from(fit_width(&item.fw_pwr, 10)),
@@ -470,7 +511,11 @@ impl HardwareTab {
                 tr("FW/PWR", "펌웨어/전력"),
                 tr("INTERFACE/MOUNT", "인터페이스/마운트"),
             ])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
@@ -527,9 +572,15 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
     if is_macos() {
         return run_cmd(
             "system_profiler",
-            &["SPHardwareDataType", "SPMemoryDataType", "SPStorageDataType"],
+            &[
+                "SPHardwareDataType",
+                "SPMemoryDataType",
+                "SPStorageDataType",
+            ],
         )
-        .unwrap_or_else(|| tr("system_profiler output failed", "system_profiler 출력 실패").to_string());
+        .unwrap_or_else(|| {
+            tr("system_profiler output failed", "system_profiler 출력 실패").to_string()
+        });
     }
 
     let mut s = String::new();
@@ -546,10 +597,29 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
             .map(|v| v.trim().to_string())
             .unwrap_or_else(|_| "-".to_string())
     };
-    s.push_str(&format!("  • {}: {} {}\n", tr("System Model", "시스템 모델"), read_dmi("sys_vendor"), read_dmi("product_name")));
-    s.push_str(&format!("  • {}: {} {}\n", tr("Motherboard", "메인보드   "), read_dmi("board_vendor"), read_dmi("board_name")));
-    let boot_mode = if std::path::Path::new("/sys/firmware/efi").exists() { "UEFI" } else { "Legacy BIOS" };
-    s.push_str(&format!("  • BIOS/UEFI   : {} ({}) │ {}\n", read_dmi("bios_version"), read_dmi("bios_date"), boot_mode));
+    s.push_str(&format!(
+        "  • {}: {} {}\n",
+        tr("System Model", "시스템 모델"),
+        read_dmi("sys_vendor"),
+        read_dmi("product_name")
+    ));
+    s.push_str(&format!(
+        "  • {}: {} {}\n",
+        tr("Motherboard", "메인보드   "),
+        read_dmi("board_vendor"),
+        read_dmi("board_name")
+    ));
+    let boot_mode = if std::path::Path::new("/sys/firmware/efi").exists() {
+        "UEFI"
+    } else {
+        "Legacy BIOS"
+    };
+    s.push_str(&format!(
+        "  • BIOS/UEFI   : {} ({}) │ {}\n",
+        read_dmi("bios_version"),
+        read_dmi("bios_date"),
+        boot_mode
+    ));
 
     s.push_str(tr("\n[2. Memory Info]\n", "\n[2. 메모리 정보]\n"));
     if sudo.has_access() && command_exists("dmidecode") {
@@ -562,7 +632,10 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
         s.push_str(&mem);
     }
 
-    s.push_str(tr("\n[3. PCIe Devices (lspci)]\n", "\n[3. PCIe 장치 (lspci)]\n"));
+    s.push_str(tr(
+        "\n[3. PCIe Devices (lspci)]\n",
+        "\n[3. PCIe 장치 (lspci)]\n",
+    ));
     if let Some(pci) = run_shell("lspci 2>/dev/null | head -n 25 | sed 's/^/  /'") {
         s.push_str(&pci);
     }
