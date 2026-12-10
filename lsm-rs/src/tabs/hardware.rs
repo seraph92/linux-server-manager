@@ -100,11 +100,8 @@ impl HardwareTab {
                     } else {
                         format!("HDD({})", if proto.is_empty() { "SATA" } else { &proto })
                     };
-                    let mounts = run_shell(&format!(
-                        "df -h 2>/dev/null | awk -v d='/dev/{}' '$1 ~ d {{printf \"%s \", $NF}}'",
-                        dname
-                    ))
-                    .map(|s| s.trim().to_string())
+                    let mounts = run_cmd("df", &["-P"])
+                        .map(|out| mounts_for_disk(&out, dname).join(" "))
                     .filter(|s| !s.is_empty())
                     .unwrap_or_else(|| tr("APFS/Container", "APFS/컨테이너").to_string());
 
@@ -570,4 +567,45 @@ pub fn build_system_hw_report(sudo: &mut SudoManager) -> String {
         s.push_str(&pci);
     }
     s
+}
+
+/// `df -P` 출력에서 /dev/<disk> 또는 그 파티션(/dev/<disk>s<N>)의 마운트 지점만 추출.
+/// (정규식 부분일치로 disk1 이 disk10s1 에 매칭되던 문제 방지)
+pub fn mounts_for_disk(df_output: &str, disk: &str) -> Vec<String> {
+    let dev = format!("/dev/{}", disk);
+    df_output
+        .lines()
+        .skip(1)
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split_whitespace().collect();
+            if fields.len() < 6 {
+                return None;
+            }
+            let fs = fields[0];
+            let is_match = fs == dev
+                || fs
+                    .strip_prefix(dev.as_str())
+                    .and_then(|rest| rest.strip_prefix('s'))
+                    .map(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+                    .unwrap_or(false);
+            is_match.then(|| fields[5..].join(" "))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mounts_for_disk_exact_partition_match() {
+        let df = "Filesystem 512-blocks Used Available Capacity Mounted on\n\
+/dev/disk1s1 100 50 50 50% /\n\
+/dev/disk10s1 100 50 50 50% /Volumes/Ext Drive\n\
+/dev/disk1 100 50 50 50% /Volumes/Raw\n\
+/dev/disk1s2x 100 50 50 50% /bad\n";
+        assert_eq!(mounts_for_disk(df, "disk1"), vec!["/", "/Volumes/Raw"]);
+        assert_eq!(mounts_for_disk(df, "disk10"), vec!["/Volumes/Ext Drive"]);
+        assert!(mounts_for_disk(df, "disk2").is_empty());
+    }
 }

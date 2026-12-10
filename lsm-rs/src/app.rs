@@ -11,7 +11,11 @@ use crate::cleanup::{execute_cleanup, format_report_text, scan_cleanup_items, Cl
 use crate::duplicates::{delete_selected_duplicates, scan_duplicates, DuplicateGroup};
 use crate::i18n::{is_ko, save_lang_to_config, set_current_lang, tr, Lang};
 use crate::sudo::SudoManager;
-use crate::sys::{current_user, is_macos, run_shell, shell_quote};
+use zeroize::Zeroizing;
+
+/// sudo 비밀번호 입력 버퍼 최대 바이트 수 (재할당 방지용 고정 용량)
+const PASSWORD_BUF_CAP: usize = 256;
+use crate::sys::{current_user, is_macos, run_shell, send_signal, shell_quote};
 use crate::uninstaller::{scan_installed_apps, uninstall_app_completely, InstalledAppInfo};
 use crate::tabs::docker::DockerTab;
 use crate::tabs::hardware::HardwareTab;
@@ -19,7 +23,9 @@ use crate::tabs::logs::LogsTab;
 use crate::tabs::network::NetworkTab;
 use crate::tabs::overview::OverviewTab;
 use crate::tabs::packages::PackagesTab;
-use crate::tabs::scheduler::SchedulerTab;
+use crate::tabs::scheduler::{
+    append_cron_line, read_user_crontab, remove_cron_line, write_user_crontab, SchedulerTab,
+};
 use crate::tabs::security::SecurityTab;
 use crate::tabs::storage::StorageTab;
 use crate::tabs::services::{ProcSort, ServicesTab, SvcSubMode};
@@ -30,7 +36,8 @@ use crate::tabs::{DialogKind, PendingAction, Tab, TabNavKey};
 pub enum Modal {
     Password {
         prompt: String,
-        input: String,
+        /// 메모리 해제 시 자동으로 0으로 덮어쓰는 비밀번호 입력 버퍼
+        input: Zeroizing<String>,
         attempts: u8,
         on_success: Option<PendingAction>,
     },
@@ -562,7 +569,8 @@ impl App {
                     user, attempts
                 )
             },
-            input: String::new(),
+            // 재할당 시 이전 버퍼가 지워지지 않고 남는 것을 막기 위해 충분한 용량을 미리 확보
+            input: Zeroizing::new(String::with_capacity(PASSWORD_BUF_CAP)),
             attempts,
             on_success,
         });
@@ -750,7 +758,9 @@ impl App {
                     });
                 }
                 KeyCode::Char(c) => {
-                    input.push(c);
+                    if input.len() + c.len_utf8() <= PASSWORD_BUF_CAP {
+                        input.push(c);
+                    }
                     self.modal = Some(Modal::Password {
                         prompt,
                         input,
@@ -1752,21 +1762,21 @@ impl App {
                 }))
             }
             DialogKind::ProcTerm(pid) => {
-                let _ = run_shell(&format!("kill -15 {}", shell_quote(&pid)));
+                let res = send_signal(&pid, "TERM");
                 self.services.loaded = false;
-                PendingAction::Status(if is_ko() {
-                    format!("PID {}에 SIGTERM을 전송했습니다.", pid)
-                } else {
-                    format!("Sent SIGTERM to PID {}.", pid)
+                PendingAction::Status(match res {
+                    Ok(()) if is_ko() => format!("PID {}에 SIGTERM을 전송했습니다.", pid),
+                    Ok(()) => format!("Sent SIGTERM to PID {}.", pid),
+                    Err(e) => format!("{} (PID {}): {}", tr("Signal failed", "시그널 전송 실패"), pid, e),
                 })
             }
             DialogKind::ProcKill(pid) => {
-                let _ = run_shell(&format!("kill -9 {}", shell_quote(&pid)));
+                let res = send_signal(&pid, "KILL");
                 self.services.loaded = false;
-                PendingAction::Status(if is_ko() {
-                    format!("PID {}에 SIGKILL을 전송했습니다.", pid)
-                } else {
-                    format!("Sent SIGKILL to PID {}.", pid)
+                PendingAction::Status(match res {
+                    Ok(()) if is_ko() => format!("PID {}에 SIGKILL을 전송했습니다.", pid),
+                    Ok(()) => format!("Sent SIGKILL to PID {}.", pid),
+                    Err(e) => format!("{} (PID {}): {}", tr("Signal failed", "시그널 전송 실패"), pid, e),
                 })
             }
             DialogKind::NetFwToggle(active) => {
@@ -2039,21 +2049,43 @@ impl App {
             }
             DialogKind::SchedCronAddConfirm(sched, cmd) => {
                 let entry = format!("{} {}", sched, cmd);
-                let _ = run_shell(&format!("(crontab -l 2>/dev/null || true; printf '%s\\n' {}) | crontab -", shell_quote(&entry)));
+                let res = read_user_crontab()
+                    .and_then(|cur| write_user_crontab(&append_cron_line(&cur, &entry)));
                 self.scheduler.loaded = false;
-                PendingAction::Status(format!(
-                    "{}: {}",
-                    tr("Registered cron job", "새 크론 작업 등록"),
-                    entry
-                ))
+                match res {
+                    Ok(()) => PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Registered cron job", "새 크론 작업 등록"),
+                        entry
+                    )),
+                    Err(e) => PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Failed to register cron job", "크론 작업 등록 실패"),
+                        e
+                    )),
+                }
             }
             DialogKind::SchedCronDelete(line) => {
-                let _ = run_shell(&format!("crontab -l 2>/dev/null | grep -vF -- {} | crontab -", shell_quote(&line)));
+                let res = read_user_crontab().and_then(|cur| match remove_cron_line(&cur, &line) {
+                    Some(next) => write_user_crontab(&next),
+                    None => Err(tr(
+                        "selected entry no longer exists in crontab",
+                        "선택한 항목이 crontab에 더 이상 없습니다",
+                    )
+                    .to_string()),
+                });
                 self.scheduler.loaded = false;
-                PendingAction::Status(
-                    tr("Deleted selected user cron job.", "선택한 사용자 크론 작업을 삭제했습니다.")
-                        .to_string(),
-                )
+                match res {
+                    Ok(()) => PendingAction::Status(
+                        tr("Deleted selected user cron job.", "선택한 사용자 크론 작업을 삭제했습니다.")
+                            .to_string(),
+                    ),
+                    Err(e) => PendingAction::Status(format!(
+                        "{}: {}",
+                        tr("Failed to delete cron job", "크론 작업 삭제 실패"),
+                        e
+                    )),
+                }
             }
             DialogKind::SchedCronTest(cmd) => PendingAction::RunExternal {
                 script: cmd,

@@ -4,6 +4,8 @@ use crate::i18n::tr;
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use zeroize::Zeroizing;
+
 use crossterm::event::DisableMouseCapture;
 use crossterm::execute;
 use crossterm::terminal::{
@@ -14,7 +16,7 @@ use ratatui::Terminal;
 
 /// 현재 TUI 세션 내에서만 sudo 비밀번호를 메모리에 보관하고 권한 명령을 실행하는 관리자
 pub struct SudoManager {
-    password: Option<String>,
+    password: Option<Zeroizing<String>>,
     is_root: bool,
     cached_access: bool,
     last_check: Option<Instant>,
@@ -97,7 +99,7 @@ impl SudoManager {
         };
 
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = writeln!(stdin, "{}", pw);
+            write_password(&mut stdin, pw);
         }
         child.wait().map(|s| s.success()).unwrap_or(false)
     }
@@ -108,7 +110,7 @@ impl SudoManager {
             return false;
         }
         if Self::validate_password_with_sudo(pw) {
-            self.password = Some(pw.to_string());
+            self.password = Some(Zeroizing::new(pw.to_string()));
             self.cached_access = true;
             self.last_check = Some(Instant::now());
             true
@@ -158,7 +160,7 @@ impl SudoManager {
             .map_err(|e| format!("{}: {}", tr("sudo exec error", "sudo 실행 오류"), e))?;
 
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = writeln!(stdin, "{}", pw);
+            write_password(&mut stdin, pw);
         }
         child
             .wait_with_output()
@@ -204,7 +206,7 @@ impl SudoManager {
                         .spawn()
                     {
                         if let Some(mut stdin) = auth.stdin.take() {
-                            let _ = writeln!(stdin, "{}", pw);
+                            write_password(&mut stdin, pw);
                         }
                         let _ = auth.wait();
                     }
@@ -235,17 +237,17 @@ impl SudoManager {
 
     /// 메모리에 보관된 비밀번호 안전 초기화
     pub fn clear(&mut self) {
-        if let Some(mut pw) = self.password.take() {
-            // 안전하게 메모리 내용 덮어쓰기
-            unsafe {
-                for b in pw.as_bytes_mut() {
-                    *b = 0;
-                }
-            }
-        }
+        // Zeroizing<String>은 drop 시 버퍼를 0으로 덮어씀
+        self.password = None;
         self.cached_access = self.is_root;
         self.last_check = None;
     }
+}
+
+/// 비밀번호를 중간 문자열 할당 없이 sudo -S 의 stdin에 바로 기록
+fn write_password<W: Write>(w: &mut W, pw: &str) {
+    let _ = w.write_all(pw.as_bytes());
+    let _ = w.write_all(b"\n");
 }
 
 impl Drop for SudoManager {
