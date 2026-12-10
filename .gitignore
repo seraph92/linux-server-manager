@@ -7,3 +7,6 @@ security-report-*.txt
 *.swp
 target/
 lsm-rs/target/
+
+# Local dev launcher
+lsm-rs.sh
