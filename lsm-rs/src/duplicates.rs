@@ -23,7 +23,8 @@ pub struct DuplicateGroup {
 
 impl DuplicateGroup {
     pub fn wasted_bytes(&self) -> u64 {
-        self.file_size.saturating_mul(self.paths.len().saturating_sub(1) as u64)
+        self.file_size
+            .saturating_mul(self.paths.len().saturating_sub(1) as u64)
     }
 
     pub fn preview_lines(&self) -> Vec<String> {
@@ -284,9 +285,17 @@ pub fn run_duplicates_cli() {
     println!(
         "\n{}\n",
         if is_ko() {
-            format!("총 {}개 중복 그룹 발견 (절약 가능 합계: {})", groups.len(), format_bytes(total_wasted))
+            format!(
+                "총 {}개 중복 그룹 발견 (절약 가능 합계: {})",
+                groups.len(),
+                format_bytes(total_wasted)
+            )
         } else {
-            format!("Found {} duplicate groups (Reclaimable: {})", groups.len(), format_bytes(total_wasted))
+            format!(
+                "Found {} duplicate groups (Reclaimable: {})",
+                groups.len(),
+                format_bytes(total_wasted)
+            )
         }
     );
     for (idx, g) in groups.iter().take(20).enumerate() {

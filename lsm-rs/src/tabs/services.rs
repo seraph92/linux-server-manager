@@ -100,10 +100,18 @@ impl ServicesTab {
                     }
                 } else if let Some(out) = run_cmd(
                     "systemctl",
-                    &["list-units", "--type=service", "--all", "--no-legend", "--no-pager"],
+                    &[
+                        "list-units",
+                        "--type=service",
+                        "--all",
+                        "--no-legend",
+                        "--no-pager",
+                    ],
                 ) {
                     for line in out.lines().take(150) {
-                        let cleaned = line.trim_start_matches(|c: char| c == '●' || c == '*' || c.is_whitespace());
+                        let cleaned = line.trim_start_matches(|c: char| {
+                            c == '●' || c == '*' || c.is_whitespace()
+                        });
                         let cols: Vec<&str> = cleaned.splitn(5, char::is_whitespace).collect();
                         if cols.len() < 4 {
                             continue;
@@ -143,7 +151,10 @@ impl ServicesTab {
                 if let Some(out) = run_shell(script) {
                     for line in out.lines() {
                         if let Some(entry) = parse_ps_process_line(line) {
-                            if contains_ci(&format!("{} {} {}", entry.col1, entry.col2, entry.col6), &self.filter) {
+                            if contains_ci(
+                                &format!("{} {} {}", entry.col1, entry.col2, entry.col6),
+                                &self.filter,
+                            ) {
                                 self.items.push(entry);
                             }
                         }
@@ -169,8 +180,11 @@ impl ServicesTab {
                 self.cursor = 0;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Switched to Process Management mode.", "프로세스 관리 모드로 전환했습니다.")
-                        .to_string(),
+                    tr(
+                        "Switched to Process Management mode.",
+                        "프로세스 관리 모드로 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('v') => {
@@ -178,8 +192,11 @@ impl ServicesTab {
                 self.cursor = 0;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Switched to Service Management mode.", "서비스 관리 모드로 전환했습니다.")
-                        .to_string(),
+                    tr(
+                        "Switched to Service Management mode.",
+                        "서비스 관리 모드로 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('/') => PendingAction::NeedInput {
@@ -194,13 +211,19 @@ impl ServicesTab {
             TabNavKey::Char('c') if self.submode == SvcSubMode::Processes => {
                 self.proc_sort = ProcSort::Cpu;
                 self.loaded = false;
-                PendingAction::Status(tr("Sorting by CPU usage.", "CPU 사용률 순으로 정렬합니다.").to_string())
+                PendingAction::Status(
+                    tr("Sorting by CPU usage.", "CPU 사용률 순으로 정렬합니다.").to_string(),
+                )
             }
             TabNavKey::Char('m') if self.submode == SvcSubMode::Processes => {
                 self.proc_sort = ProcSort::Mem;
                 self.loaded = false;
                 PendingAction::Status(
-                    tr("Sorting by Memory usage.", "메모리 사용률 순으로 정렬합니다.").to_string(),
+                    tr(
+                        "Sorting by Memory usage.",
+                        "메모리 사용률 순으로 정렬합니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('R') => {
@@ -318,7 +341,11 @@ impl ServicesTab {
                         )
                     };
                     let content = run_shell(&script).unwrap_or_else(|| {
-                        tr("Unable to fetch details.", "상세 정보를 가져올 수 없습니다.").to_string()
+                        tr(
+                            "Unable to fetch details.",
+                            "상세 정보를 가져올 수 없습니다.",
+                        )
+                        .to_string()
                     });
                     let _ = sudo;
                     PendingAction::ShowDetail {
@@ -343,14 +370,26 @@ impl ServicesTab {
         let mode_str = match self.submode {
             SvcSubMode::Services => {
                 if is_macos() {
-                    tr("[launchd Services] (p: Switch to Processes)", "[launchd 서비스 모드] (p키: 프로세스 모드로 전환)")
+                    tr(
+                        "[launchd Services] (p: Switch to Processes)",
+                        "[launchd 서비스 모드] (p키: 프로세스 모드로 전환)",
+                    )
                 } else {
-                    tr("[systemd Services] (p: Switch to Processes)", "[systemd 서비스 모드] (p키: 프로세스 모드로 전환)")
+                    tr(
+                        "[systemd Services] (p: Switch to Processes)",
+                        "[systemd 서비스 모드] (p키: 프로세스 모드로 전환)",
+                    )
                 }
             }
             SvcSubMode::Processes => match self.proc_sort {
-                ProcSort::Cpu => tr("[Processes (Sort: CPU%)] (v: Services)", "[프로세스 모드 (정렬: CPU%)] (v키: 서비스 모드)"),
-                ProcSort::Mem => tr("[Processes (Sort: MEM%)] (v: Services)", "[프로세스 모드 (정렬: MEM%)] (v키: 서비스 모드)"),
+                ProcSort::Cpu => tr(
+                    "[Processes (Sort: CPU%)] (v: Services)",
+                    "[프로세스 모드 (정렬: CPU%)] (v키: 서비스 모드)",
+                ),
+                ProcSort::Mem => tr(
+                    "[Processes (Sort: MEM%)] (v: Services)",
+                    "[프로세스 모드 (정렬: MEM%)] (v키: 서비스 모드)",
+                ),
             },
         };
         let filter_str = if self.filter.is_empty() {
@@ -361,10 +400,20 @@ impl ServicesTab {
             format!("'{}' (/ to clear)", self.filter)
         };
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(tr(" Mode: ", " 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr(" Mode: ", " 모드: "),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::raw(mode_str),
             Span::raw("  │  "),
-            Span::styled(tr("Filter: ", "검색: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr("Filter: ", "검색: "),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(filter_str, Style::default().fg(Color::Yellow)),
             Span::raw(if is_ko() {
                 format!("  │  총 {}개", self.items.len())
@@ -374,7 +423,10 @@ impl ServicesTab {
         ]))
         .block(
             Block::default()
-                .title(tr(" Services & Processes Control ", " 서비스 및 프로세스 제어 (Services & Processes) "))
+                .title(tr(
+                    " Services & Processes Control ",
+                    " 서비스 및 프로세스 제어 (Services & Processes) ",
+                ))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -382,7 +434,13 @@ impl ServicesTab {
 
         let (headers, widths) = match self.submode {
             SvcSubMode::Services => (
-                vec![tr("UNIT", "서비스(UNIT)"), "LOAD", "ACTIVE", "SUB", tr("DESCRIPTION", "설명(DESCRIPTION)")],
+                vec![
+                    tr("UNIT", "서비스(UNIT)"),
+                    "LOAD",
+                    "ACTIVE",
+                    "SUB",
+                    tr("DESCRIPTION", "설명(DESCRIPTION)"),
+                ],
                 vec![
                     Constraint::Length(34),
                     Constraint::Length(10),
@@ -392,7 +450,14 @@ impl ServicesTab {
                 ],
             ),
             SvcSubMode::Processes => (
-                vec!["PID", "USER", "CPU%", "MEM%", "STAT", tr("COMMAND", "명령어(COMMAND)")],
+                vec![
+                    "PID",
+                    "USER",
+                    "CPU%",
+                    "MEM%",
+                    "STAT",
+                    tr("COMMAND", "명령어(COMMAND)"),
+                ],
                 vec![
                     Constraint::Length(8),
                     Constraint::Length(14),
@@ -418,15 +483,18 @@ impl ServicesTab {
                     SvcSubMode::Services => Row::new(vec![
                         ratatui::widgets::Cell::from(fit_width(&item.col1, 33)),
                         ratatui::widgets::Cell::from(fit_width(&item.col2, 10)),
-                        ratatui::widgets::Cell::from(fit_width(&item.col3, 10)).style(Style::default().fg(st_color)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col3, 10))
+                            .style(Style::default().fg(st_color)),
                         ratatui::widgets::Cell::from(fit_width(&item.col4, 14)),
                         ratatui::widgets::Cell::from(item.col5.clone()),
                     ]),
                     SvcSubMode::Processes => Row::new(vec![
                         ratatui::widgets::Cell::from(fit_width(&item.col1, 7)),
                         ratatui::widgets::Cell::from(fit_width(&item.col2, 13)),
-                        ratatui::widgets::Cell::from(fit_width(&item.col3, 7)).style(Style::default().fg(Color::Yellow)),
-                        ratatui::widgets::Cell::from(fit_width(&item.col4, 7)).style(Style::default().fg(Color::Cyan)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col3, 7))
+                            .style(Style::default().fg(Color::Yellow)),
+                        ratatui::widgets::Cell::from(fit_width(&item.col4, 7))
+                            .style(Style::default().fg(Color::Cyan)),
                         ratatui::widgets::Cell::from(fit_width(&item.col5, 6)),
                         ratatui::widgets::Cell::from(item.col6.clone()),
                     ]),
@@ -435,7 +503,13 @@ impl ServicesTab {
             .collect();
 
         let table = Table::new(rows, widths)
-            .header(Row::new(headers).style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)))
+            .header(
+                Row::new(headers).style(
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
+            )
             .block(
                 Block::default()
                     .borders(Borders::ALL)
@@ -468,9 +542,15 @@ impl ServicesTab {
     pub fn snapshot_lines(&mut self) -> Vec<String> {
         self.load(true);
         let mut out = vec![if is_ko() {
-            format!("━━ [2] 서비스 및 프로세스 목록 (총 {}개) ━━", self.items.len())
+            format!(
+                "━━ [2] 서비스 및 프로세스 목록 (총 {}개) ━━",
+                self.items.len()
+            )
         } else {
-            format!("━━ [2] Services & Processes (Total {}) ━━", self.items.len())
+            format!(
+                "━━ [2] Services & Processes (Total {}) ━━",
+                self.items.len()
+            )
         }];
         for item in self.items.iter().take(40) {
             if self.submode == SvcSubMode::Processes {
@@ -525,7 +605,8 @@ mod tests {
 
     #[test]
     fn test_parse_ps_process_line_separates_stat_and_command() {
-        let entry = parse_ps_process_line("92469 alice 44.6 0.8 S Google Chrome Helper (Renderer)").unwrap();
+        let entry = parse_ps_process_line("92469 alice 44.6 0.8 S Google Chrome Helper (Renderer)")
+            .unwrap();
         assert_eq!(entry.col1, "92469");
         assert_eq!(entry.col2, "alice");
         assert_eq!(entry.col3, "44.6%");

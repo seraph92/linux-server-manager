@@ -166,7 +166,8 @@ impl StorageTab {
         self.invalidate();
         self.load_partitions();
         let can_sudo = sudo.has_access();
-        let res = collect_storage_data(self.generation, &self.path, self.mode, can_sudo, Some(sudo));
+        let res =
+            collect_storage_data(self.generation, &self.path, self.mode, can_sudo, Some(sudo));
         self.apply_result(res);
     }
 
@@ -198,8 +199,11 @@ impl StorageTab {
                 self.invalidate();
                 self.start_async_load(true);
                 PendingAction::Status(
-                    tr("Switched storage analysis mode.", "스토리지 분석 모드를 전환했습니다.")
-                        .to_string(),
+                    tr(
+                        "Switched storage analysis mode.",
+                        "스토리지 분석 모드를 전환했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('w') | TabNavKey::Char('W') => PendingAction::OpenCleanupWizard,
@@ -229,7 +233,10 @@ impl StorageTab {
                     } else {
                         let qt = shell_quote(&t);
                         PendingAction::RunExternal {
-                            script: format!("stat {} 2>/dev/null; echo ''; ls -lh {} 2>/dev/null | head -n 30", qt, qt),
+                            script: format!(
+                                "stat {} 2>/dev/null; echo ''; ls -lh {} 2>/dev/null | head -n 30",
+                                qt, qt
+                            ),
                             privileged: false,
                             reload_active_tab: false,
                             status_after: None,
@@ -290,7 +297,10 @@ impl StorageTab {
             },
             TabNavKey::Char('x') => {
                 if let Some(t) = target {
-                    if ["/", "/var", "/home", "/etc", "/usr", "/System", "/Library"].contains(&t.as_str()) || t == self.path {
+                    if ["/", "/var", "/home", "/etc", "/usr", "/System", "/Library"]
+                        .contains(&t.as_str())
+                        || t == self.path
+                    {
                         return PendingAction::Status(
                             tr(
                                 "Cannot delete system root or current base directory directly.",
@@ -315,7 +325,10 @@ impl StorageTab {
                 let script = if is_macos() {
                     format!(
                         "echo '=== {} ==='; diskutil list; echo ''; echo '=== {} ==='; df -i -l",
-                        tr("[macOS Disk/APFS Layout (diskutil list)]", "[macOS 디스크/APFS 구조 (diskutil list)]"),
+                        tr(
+                            "[macOS Disk/APFS Layout (diskutil list)]",
+                            "[macOS 디스크/APFS 구조 (diskutil list)]"
+                        ),
                         tr("[Inode Details (df -i -l)]", "[Inode 상세 (df -i -l)]")
                     )
                 } else {
@@ -363,22 +376,41 @@ impl StorageTab {
         };
         let header = Paragraph::new(vec![
             Line::from(vec![
-                Span::styled(tr(" Scan Path: ", " 탐색 경로: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Scan Path: ", " 탐색 경로: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(&self.path, Style::default().fg(Color::Yellow)),
                 Span::raw(if is_ko() {
-                    format!("  │  로그: {}  │  캐시: {}", self.journal_size, self.cache_size)
+                    format!(
+                        "  │  로그: {}  │  캐시: {}",
+                        self.journal_size, self.cache_size
+                    )
                 } else {
-                    format!("  │  Logs: {}  │  Caches: {}", self.journal_size, self.cache_size)
+                    format!(
+                        "  │  Logs: {}  │  Caches: {}",
+                        self.journal_size, self.cache_size
+                    )
                 }),
             ]),
             Line::from(vec![
-                Span::styled(tr(" Mode     : ", " 분석 모드: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    tr(" Mode     : ", " 분석 모드: "),
+                    Style::default()
+                        .fg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::raw(mode_str),
             ]),
         ])
         .block(
             Block::default()
-                .title(tr(" Storage Deep Analyzer & Cleanup ", " 스토리지 심층 분석 및 용량 정리 (Storage) "))
+                .title(tr(
+                    " Storage Deep Analyzer & Cleanup ",
+                    " 스토리지 심층 분석 및 용량 정리 (Storage) ",
+                ))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -447,8 +479,10 @@ impl StorageTab {
                     Color::White
                 };
                 Row::new(vec![
-                    ratatui::widgets::Cell::from(fit_width(&item.size, 11)).style(Style::default().fg(sz_col)),
-                    ratatui::widgets::Cell::from(fit_width(&item.kind, 6)).style(Style::default().fg(Color::Cyan)),
+                    ratatui::widgets::Cell::from(fit_width(&item.size, 11))
+                        .style(Style::default().fg(sz_col)),
+                    ratatui::widgets::Cell::from(fit_width(&item.kind, 6))
+                        .style(Style::default().fg(Color::Cyan)),
                     ratatui::widgets::Cell::from(fit_width(&item.mtime, 11)),
                     ratatui::widgets::Cell::from(item.path.clone()),
                 ])
@@ -469,9 +503,16 @@ impl StorageTab {
                 tr("SIZE", "용량(SIZE)"),
                 tr("TYPE", "유형"),
                 tr("MTIME", "수정일"),
-                tr("PATH [Enter: Open / u: Up]", "경로(PATH) [Enter: 진입 / u: 상위]"),
+                tr(
+                    "PATH [Enter: Open / u: Up]",
+                    "경로(PATH) [Enter: 진입 / u: 상위]",
+                ),
             ])
-                .style(Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            .style(
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
         )
         .block(
             Block::default()
@@ -509,13 +550,19 @@ impl StorageTab {
                 format!("━━ [8] Storage Analysis (Path: {}) ━━", self.path)
             },
             if is_ko() {
-                format!("로그 점유: {} | 캐시 점유: {}", self.journal_size, self.cache_size)
+                format!(
+                    "로그 점유: {} | 캐시 점유: {}",
+                    self.journal_size, self.cache_size
+                )
             } else {
                 format!("Logs: {} | Caches: {}", self.journal_size, self.cache_size)
             },
         ];
         for item in self.items.iter().take(25) {
-            out.push(format!("  • {:>10}  [{:<4}]  {}", item.size, item.kind, item.path));
+            out.push(format!(
+                "  • {:>10}  [{:<4}]  {}",
+                item.size, item.kind, item.path
+            ));
         }
         out
     }
@@ -539,10 +586,12 @@ fn collect_storage_data(
             .unwrap_or_else(|| "N/A".to_string());
         (j, c)
     } else {
-        let j = run_shell("journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\\1/'")
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "N/A".to_string());
+        let j = run_shell(
+            "journalctl --disk-usage 2>/dev/null | sed -E 's/.*take up ([0-9.]+[A-Za-z]+).*/\\1/'",
+        )
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "N/A".to_string());
         let c = run_shell("du -sh /var/cache/apt/archives 2>/dev/null | awk '{print $1}'")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
@@ -555,7 +604,10 @@ fn collect_storage_data(
     match mode {
         StorageMode::Dirs => {
             let flag = if is_macos() { "-d 1" } else { "--max-depth=1" };
-            let script = format!("du -xh {} {} 2>/dev/null | sort -hr | head -n 60", flag, q_path);
+            let script = format!(
+                "du -xh {} {} 2>/dev/null | sort -hr | head -n 60",
+                flag, q_path
+            );
             let out = if let Some(ref mut s) = sudo_opt {
                 if use_sudo {
                     s.run_privileged_sh(&script)
@@ -572,7 +624,11 @@ fn collect_storage_data(
             if let Some(txt) = out {
                 for line in txt.lines() {
                     if let Some((sz, p)) = line.split_once('\t') {
-                        let kind = if Path::new(p).is_file() { "FILE" } else { "DIR" };
+                        let kind = if Path::new(p).is_file() {
+                            "FILE"
+                        } else {
+                            "DIR"
+                        };
                         items.push(StorageItem {
                             size: sz.trim().to_string(),
                             kind: kind.to_string(),

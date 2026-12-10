@@ -44,24 +44,72 @@ impl LogsTab {
         let (sources, unit_name) = if is_macos() {
             (
                 vec![
-                    LogSource { id: "mac:all", name_en: "Unified Log (log show 5m)", name_ko: "통합 로그(log show 5m)" },
-                    LogSource { id: "mac:err", name_en: "Error Log (Error/Fault)", name_ko: "에러 로그(Error/Fault)" },
-                    LogSource { id: "mac:kernel", name_en: "Kernel Log (kernel)", name_ko: "커널 로그(kernel)" },
-                    LogSource { id: "mac:proc", name_en: "Process Log", name_ko: "특정 프로세스 로그" },
-                    LogSource { id: "file:/var/log/system.log", name_en: "/var/log/system.log", name_ko: "/var/log/system.log" },
-                    LogSource { id: "file:/var/log/install.log", name_en: "/var/log/install.log", name_ko: "/var/log/install.log" },
+                    LogSource {
+                        id: "mac:all",
+                        name_en: "Unified Log (log show 5m)",
+                        name_ko: "통합 로그(log show 5m)",
+                    },
+                    LogSource {
+                        id: "mac:err",
+                        name_en: "Error Log (Error/Fault)",
+                        name_ko: "에러 로그(Error/Fault)",
+                    },
+                    LogSource {
+                        id: "mac:kernel",
+                        name_en: "Kernel Log (kernel)",
+                        name_ko: "커널 로그(kernel)",
+                    },
+                    LogSource {
+                        id: "mac:proc",
+                        name_en: "Process Log",
+                        name_ko: "특정 프로세스 로그",
+                    },
+                    LogSource {
+                        id: "file:/var/log/system.log",
+                        name_en: "/var/log/system.log",
+                        name_ko: "/var/log/system.log",
+                    },
+                    LogSource {
+                        id: "file:/var/log/install.log",
+                        name_en: "/var/log/install.log",
+                        name_ko: "/var/log/install.log",
+                    },
                 ],
                 "sshd".to_string(),
             )
         } else {
             (
                 vec![
-                    LogSource { id: "journal:all", name_en: "System All (journalctl)", name_ko: "시스템 전체(journalctl)" },
-                    LogSource { id: "journal:err", name_en: "Error/Critical (-p err)", name_ko: "에러/치명적 로그(-p err)" },
-                    LogSource { id: "journal:kernel", name_en: "Kernel Log (dmesg/-k)", name_ko: "커널 로그(dmesg/-k)" },
-                    LogSource { id: "journal:unit", name_en: "Specific Unit (-u)", name_ko: "특정 유닛 로그(-u)" },
-                    LogSource { id: "file:/var/log/syslog", name_en: "/var/log/syslog", name_ko: "/var/log/syslog" },
-                    LogSource { id: "file:/var/log/auth.log", name_en: "/var/log/auth.log", name_ko: "/var/log/auth.log" },
+                    LogSource {
+                        id: "journal:all",
+                        name_en: "System All (journalctl)",
+                        name_ko: "시스템 전체(journalctl)",
+                    },
+                    LogSource {
+                        id: "journal:err",
+                        name_en: "Error/Critical (-p err)",
+                        name_ko: "에러/치명적 로그(-p err)",
+                    },
+                    LogSource {
+                        id: "journal:kernel",
+                        name_en: "Kernel Log (dmesg/-k)",
+                        name_ko: "커널 로그(dmesg/-k)",
+                    },
+                    LogSource {
+                        id: "journal:unit",
+                        name_en: "Specific Unit (-u)",
+                        name_ko: "특정 유닛 로그(-u)",
+                    },
+                    LogSource {
+                        id: "file:/var/log/syslog",
+                        name_en: "/var/log/syslog",
+                        name_ko: "/var/log/syslog",
+                    },
+                    LogSource {
+                        id: "file:/var/log/auth.log",
+                        name_en: "/var/log/auth.log",
+                        name_ko: "/var/log/auth.log",
+                    },
                 ],
                 "ssh.service".to_string(),
             )
@@ -189,7 +237,11 @@ impl LogsTab {
             TabNavKey::Char('b') => {
                 self.scroll = 0;
                 PendingAction::Status(
-                    tr("Jumped to latest log entries.", "가장 최신 로그 위치로 이동했습니다.").to_string(),
+                    tr(
+                        "Jumped to latest log entries.",
+                        "가장 최신 로그 위치로 이동했습니다.",
+                    )
+                    .to_string(),
                 )
             }
             TabNavKey::Char('r') | TabNavKey::Char('R') => {
@@ -282,10 +334,23 @@ impl LogsTab {
             format!("'{}'", self.grep)
         };
         let header = Paragraph::new(Line::from(vec![
-            Span::styled(tr(" Source: ", " 소스: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-            Span::styled(format!("{}{}", src.label(), unit_info), Style::default().fg(Color::White).bg(Color::Blue)),
+            Span::styled(
+                tr(" Source: ", " 소스: "),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::styled(
+                format!("{}{}", src.label(), unit_info),
+                Style::default().fg(Color::White).bg(Color::Blue),
+            ),
             Span::raw("  │  "),
-            Span::styled(tr("Filter: ", "검색어: "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                tr("Filter: ", "검색어: "),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
             Span::styled(grep_str, Style::default().fg(Color::Yellow)),
             Span::raw(if is_ko() {
                 format!("  │  오프셋: 위로 {}줄", self.scroll)
@@ -295,7 +360,10 @@ impl LogsTab {
         ]))
         .block(
             Block::default()
-                .title(tr(" Real-Time Log Viewer [s/←/→: Switch Source] ", " 실시간 로그 뷰어 및 검색 (Logs) [s/←/→: 소스 전환] "))
+                .title(tr(
+                    " Real-Time Log Viewer [s/←/→: Switch Source] ",
+                    " 실시간 로그 뷰어 및 검색 (Logs) [s/←/→: 소스 전환] ",
+                ))
                 .borders(Borders::ALL)
                 .border_style(Style::default().fg(Color::DarkGray)),
         );
@@ -312,7 +380,10 @@ impl LogsTab {
 
         let view_lines: Vec<Line> = if total == 0 {
             vec![Line::from(Span::styled(
-                tr(" No log entries to display.", " 표시할 로그 항목이 없습니다."),
+                tr(
+                    " No log entries to display.",
+                    " 표시할 로그 항목이 없습니다.",
+                ),
                 Style::default().fg(Color::Yellow),
             ))]
         } else {
@@ -380,7 +451,10 @@ mod tests {
     #[test]
     fn mac_proc_predicate_escapes_quotes() {
         assert_eq!(mac_proc_predicate("kernel"), "process == \"kernel\"");
-        assert_eq!(mac_proc_predicate("a\"b'c\\"), "process == \"a\\\"b'c\\\\\"");
+        assert_eq!(
+            mac_proc_predicate("a\"b'c\\"),
+            "process == \"a\\\"b'c\\\\\""
+        );
         assert_eq!(tail_lines("1\n2\n3", 2), "2\n3");
         assert_eq!(tail_lines("1", 5), "1");
     }
