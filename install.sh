@@ -5,6 +5,7 @@ set -euo pipefail
 
 BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="${1:-/usr/local/bin}"
+[[ "$TARGET_DIR" != "/" ]] && TARGET_DIR="${TARGET_DIR%/}"
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "Error: Rust/Cargo is not installed. Install it first from https://rustup.rs" >&2
@@ -28,9 +29,9 @@ fi
 $SUDO mkdir -p "$TARGET_DIR"
 $SUDO cp -f "$BIN_SRC" "${TARGET_DIR}/lsm-rs"
 $SUDO chmod 755 "${TARGET_DIR}/lsm-rs"
-$SUDO ln -sf "${TARGET_DIR}/lsm-rs" "${TARGET_DIR}/lsm"
+$SUDO ln -sfn "lsm-rs" "${TARGET_DIR}/lsm"
 if [[ "$(uname -s)" == "Darwin" ]]; then
-    $SUDO ln -sf "${TARGET_DIR}/lsm-rs" "${TARGET_DIR}/msm"
+    $SUDO ln -sfn "lsm-rs" "${TARGET_DIR}/msm"
     echo "  -> Installed ${TARGET_DIR}/lsm-rs (aliases: lsm, msm)"
 else
     echo "  -> Installed ${TARGET_DIR}/lsm-rs (alias: lsm)"
