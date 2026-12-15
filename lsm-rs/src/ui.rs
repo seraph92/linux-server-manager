@@ -215,8 +215,8 @@ fn draw_footer(f: &mut Frame, status_area: Rect, help_area: Rect, app: &App) {
             "[↑/↓]이동 [/]검색 [w]방화벽규칙 [t]방화벽토글 [c/Enter]상세",
         ),
         Tab::Docker => tr(
-            "[↑/↓]Move [s/x/r]Ctrl [l]Logs [e]Shell [i/Enter]Stats [P]Prune",
-            "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리",
+            "[↑/↓]Move [s/x/r]Ctrl [l]Logs [e]Shell [i/Enter]Stats [P]Prune [d]dcm",
+            "[↑/↓]이동 [s/x/r]제어 [l]로그 [e]쉘 [i/Enter]통계 [P]정리 [d]dcm",
         ),
         Tab::Packages => tr(
             "[↑/↓]Move [v]Mode [/]Filter [u]Update [U]UpgradeAll [s]Upgrade [i/x/a]",

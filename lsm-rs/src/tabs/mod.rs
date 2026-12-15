@@ -143,6 +143,7 @@ pub enum DialogKind {
     DockerStop(String),
     DockerRestart(String),
     DockerPrune,
+    DockerInstallDcm,
     // Packages 탭
     PkgFilter,
     PkgUpgradeAll,

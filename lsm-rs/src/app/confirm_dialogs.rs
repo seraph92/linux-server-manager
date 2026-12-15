@@ -15,7 +15,8 @@ impl App {
             | DialogKind::DockerStart(..)
             | DialogKind::DockerStop(..)
             | DialogKind::DockerRestart(..)
-            | DialogKind::DockerPrune) => self.confirm_docker(k),
+            | DialogKind::DockerPrune
+            | DialogKind::DockerInstallDcm) => self.confirm_docker(k),
             k @ (DialogKind::PkgUpgradeAll
             | DialogKind::PkgUpgradeOne(..)
             | DialogKind::PkgClean) => self.confirm_packages(k),
@@ -262,6 +263,18 @@ impl App {
                     tr(
                         "Pruned unused Docker resources.",
                         "Docker 미사용 리소스 정리를 완료했습니다.",
+                    )
+                    .to_string(),
+                ),
+            },
+            DialogKind::DockerInstallDcm => PendingAction::RunExternal {
+                script: build_dcm_install_script(),
+                privileged: false,
+                reload_active_tab: true,
+                status_after: Some(
+                    tr(
+                        "Finished dcm installation. Press [d] to launch.",
+                        "dcm 설치 작업을 완료했습니다. [d] 키로 실행할 수 있습니다.",
                     )
                     .to_string(),
                 ),
@@ -649,4 +662,44 @@ impl App {
             _ => PendingAction::None,
         }
     }
+}
+
+/// `dcm` (seraph92/docker-container-manager) 최신 릴리즈 다운로드 및 ~/.local/bin 설치 스크립트
+fn build_dcm_install_script() -> String {
+    r#"set -euo pipefail
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+TARGET=""
+case "${OS}:${ARCH}" in
+  Linux:x86_64) TARGET="x86_64-unknown-linux-gnu" ;;
+  Darwin:arm64|Darwin:aarch64) TARGET="aarch64-apple-darwin" ;;
+  Darwin:x86_64) TARGET="x86_64-apple-darwin" ;;
+esac
+mkdir -p "$HOME/.local/bin"
+URL=""
+if [ -n "$TARGET" ] && command -v curl >/dev/null 2>&1; then
+  URL="$(curl -fsSL https://api.github.com/repos/seraph92/docker-container-manager/releases/latest \
+    | grep -oE "https://[^\"]+${TARGET}\.tar\.gz" | head -n 1 || true)"
+fi
+if [ -n "$URL" ]; then
+  echo "Downloading dcm from: $URL"
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  curl -fL "$URL" -o "$TMP_DIR/dcm.tar.gz"
+  tar -xzf "$TMP_DIR/dcm.tar.gz" -C "$TMP_DIR"
+  BIN_PATH="$(find "$TMP_DIR" -type f -name dcm | head -n 1)"
+  if [ -z "$BIN_PATH" ]; then
+    echo "Error: dcm binary not found in archive." >&2
+    exit 1
+  fi
+  install -m 755 "$BIN_PATH" "$HOME/.local/bin/dcm"
+  echo "Installed dcm to $HOME/.local/bin/dcm"
+elif command -v cargo >/dev/null 2>&1; then
+  echo "No matching prebuilt binary for ${OS}/${ARCH}. Installing via cargo..."
+  cargo install --git https://github.com/seraph92/docker-container-manager.git
+else
+  echo "Error: No prebuilt binary for ${OS}/${ARCH} and cargo is not installed." >&2
+  exit 1
+fi"#
+    .to_string()
 }

@@ -254,6 +254,27 @@ impl DockerTab {
                 .to_string(),
                 kind: DialogKind::DockerPrune,
             },
+            TabNavKey::Char('d') => {
+                if let Some(dcm_bin) = find_dcm_bin() {
+                    PendingAction::RunExternal {
+                        script: shell_quote(&dcm_bin),
+                        privileged: false,
+                        reload_active_tab: true,
+                        status_after: Some(
+                            tr("Returned from dcm.", "dcm에서 복귀했습니다.").to_string(),
+                        ),
+                    }
+                } else {
+                    PendingAction::NeedConfirm {
+                        message: tr(
+                            "dcm (Docker Container Manager) is not installed. Download & install from GitHub?",
+                            "dcm (Docker Container Manager)이 설치되어 있지 않습니다. GitHub에서 다운로드 및 설치하시겠습니까?",
+                        )
+                        .to_string(),
+                        kind: DialogKind::DockerInstallDcm,
+                    }
+                }
+            }
             _ => PendingAction::None,
         }
     }
@@ -277,10 +298,15 @@ impl DockerTab {
                 ),
                 DockerState::Ok => "",
             };
-            let p = Paragraph::new(Line::from(Span::styled(
-                format!(" {}", msg),
-                Style::default().fg(Color::Yellow),
-            )))
+            let dcm_hint = if find_dcm_bin().is_some() {
+                tr(" │ [d] Launch dcm", " │ [d] dcm 실행")
+            } else {
+                tr(" │ [d] Install dcm", " │ [d] dcm 설치")
+            };
+            let p = Paragraph::new(Line::from(vec![
+                Span::styled(format!(" {}", msg), Style::default().fg(Color::Yellow)),
+                Span::styled(dcm_hint, Style::default().fg(Color::Cyan)),
+            ]))
             .block(
                 Block::default()
                     .title(tr(
@@ -320,6 +346,14 @@ impl DockerTab {
                     self.img_count
                 )
             }),
+            Span::styled(
+                if find_dcm_bin().is_some() {
+                    tr("  │  [d] dcm", "  │  [d] dcm 전환")
+                } else {
+                    tr("  │  [d] Install dcm", "  │  [d] dcm 설치")
+                },
+                Style::default().fg(Color::Cyan),
+            ),
         ]))
         .block(
             Block::default()
@@ -422,4 +456,18 @@ impl DockerTab {
         }
         out
     }
+}
+
+/// 시스템 PATH 또는 ~/.local/bin 에서 `dcm` 실행 파일 경로 탐색
+pub fn find_dcm_bin() -> Option<String> {
+    if command_exists("dcm") {
+        return Some("dcm".to_string());
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let local_bin = std::path::PathBuf::from(home).join(".local/bin/dcm");
+        if local_bin.is_file() {
+            return Some(local_bin.to_string_lossy().to_string());
+        }
+    }
+    None
 }
