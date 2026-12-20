@@ -25,6 +25,47 @@ A cross-platform, full-screen terminal UI (TUI) dashboard and CLI toolkit for Li
 
 ## 🚀 Quick Start
 
+### Remote Install (No Clone / No Rust Required — Recommended)
+
+Install the latest prebuilt binary (with SHA-256 verification and `lsm` / `msm` aliases) in a single command:
+
+```bash
+# Install globally to /usr/local/bin (auto-detects Linux/macOS & x86_64/arm64)
+curl -fsSL https://raw.githubusercontent.com/seraph92/linux-server-manager/main/install.sh | bash
+
+# Or install to ~/.local/bin without sudo
+mkdir -p ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/seraph92/linux-server-manager/main/install.sh | bash -s -- ~/.local/bin
+```
+
+<details>
+<summary>Manual tarball download or Cargo remote install</summary>
+
+```bash
+# Linux (x86_64, static musl binary)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-linux-x86_64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm
+
+# Linux (aarch64 / ARM64, static musl binary)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-linux-aarch64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm
+
+# macOS (Apple Silicon / arm64)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-macos-arm64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm && sudo ln -sfn lsm-rs /usr/local/bin/msm
+
+# macOS (Intel / x86_64)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-macos-x86_64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm && sudo ln -sfn lsm-rs /usr/local/bin/msm
+
+# Via Cargo (if Rust is installed)
+cargo install --git https://github.com/seraph92/linux-server-manager.git lsm-rs
+```
+
+</details>
+
+### Build from Source
+
 ```bash
 # 1. Clone the repository and build the release binary
 git clone https://github.com/seraph92/linux-server-manager.git

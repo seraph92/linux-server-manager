@@ -25,6 +25,47 @@
 
 ## 🚀 빠른 시작
 
+### 원격 설치 (클론·Rust 불필요 — 권장)
+
+저장소를 클론하거나 Rust를 설치할 필요 없이, 한 줄 명령어로 OS/아키텍처를 자동 감지해 최신 프리빌드 바이너리를 설치합니다(SHA-256 검증 및 `lsm`/`msm` 별칭 자동 등록):
+
+```bash
+# /usr/local/bin 전역 설치 (Linux/macOS 및 x86_64/arm64 자동 감지)
+curl -fsSL https://raw.githubusercontent.com/seraph92/linux-server-manager/main/install.sh | bash
+
+# sudo 없이 ~/.local/bin 에 설치하려면:
+mkdir -p ~/.local/bin
+curl -fsSL https://raw.githubusercontent.com/seraph92/linux-server-manager/main/install.sh | bash -s -- ~/.local/bin
+```
+
+<details>
+<summary>수동 다운로드 또는 Cargo 원격 설치</summary>
+
+```bash
+# Linux (x86_64, 정적 musl 바이너리)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-linux-x86_64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm
+
+# Linux (aarch64 / ARM64, 정적 musl 바이너리)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-linux-aarch64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm
+
+# macOS (Apple Silicon / arm64)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-macos-arm64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm && sudo ln -sfn lsm-rs /usr/local/bin/msm
+
+# macOS (Intel / x86_64)
+curl -fsSL https://github.com/seraph92/linux-server-manager/releases/latest/download/lsm-rs-macos-x86_64.tar.gz \
+  | sudo tar -xz -C /usr/local/bin lsm-rs && sudo ln -sfn lsm-rs /usr/local/bin/lsm && sudo ln -sfn lsm-rs /usr/local/bin/msm
+
+# Cargo로 원격 설치 (Rust가 설치된 경우)
+cargo install --git https://github.com/seraph92/linux-server-manager.git lsm-rs
+```
+
+</details>
+
+### 소스에서 직접 빌드
+
 ```bash
 # 1. 저장소 클론 및 릴리즈 빌드
 git clone https://github.com/seraph92/linux-server-manager.git
