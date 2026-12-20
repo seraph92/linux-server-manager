@@ -472,6 +472,8 @@ fn draw_modal(f: &mut Frame, area: Rect, modal: &Modal) {
                     Span::raw(tr("Select ", "선택 ")),
                     Span::styled("[Space/Enter]", Style::default().fg(Color::Cyan)),
                     Span::raw(tr("Apply & Save ", "적용 및 저장 ")),
+                    Span::styled("[u]", Style::default().fg(Color::Cyan)),
+                    Span::raw(tr("Update ", "업데이트 ")),
                     Span::styled("[ESC]", Style::default().fg(Color::Cyan)),
                     Span::raw(tr("Close", "닫기")),
                 ]))

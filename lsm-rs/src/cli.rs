@@ -66,6 +66,15 @@ pub enum SubCmd {
         #[arg(long = "lang", value_parser = ["en", "ko"])]
         lang: Option<String>,
     },
+    /// Check for and install the latest lsm-rs release from GitHub
+    Update {
+        /// Only check if a newer release is available without installing
+        #[arg(long)]
+        check: bool,
+        /// Reinstall even if already on the latest version
+        #[arg(long)]
+        force: bool,
+    },
 }
 
 #[cfg(test)]

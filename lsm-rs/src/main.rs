@@ -10,6 +10,7 @@ mod sys;
 mod tabs;
 mod ui;
 mod uninstaller;
+mod updater;
 
 use std::io::{self, Write};
 use std::time::Duration;

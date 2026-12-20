@@ -298,6 +298,13 @@ impl App {
                         "Language switched to English and saved.".to_string()
                     };
                 }
+                KeyCode::Char('u') | KeyCode::Char('U') => {
+                    let exe = std::env::current_exe()
+                        .map(|p| p.to_string_lossy().to_string())
+                        .unwrap_or_else(|_| "lsm-rs".to_string());
+                    let cmd = format!("{} update", crate::sys::shell_quote(&exe));
+                    let _ = self.sudo.run_in_normal_terminal(terminal, &cmd, false);
+                }
                 _ => {
                     self.modal = Some(Modal::Settings { selected });
                 }

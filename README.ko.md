@@ -93,6 +93,7 @@ cargo build --release
 - `lsm-rs hw`: 물리 디스크(HDD/SSD/NVMe) 및 USB 외부 디바이스 현황 출력
 - `lsm-rs cpu`: CPU 아키텍처, 가상화(`VT-x`/`KVM`/`Hypervisor`), 플래그 및 취약점 리포트
 - `lsm-rs sysinfo`: 메인보드, BIOS/UEFI, RAM 및 PCIe 하드웨어 스펙
+- `lsm-rs update [--check] [--force]`: GitHub 최신 릴리즈 확인 및 자체 업데이트 실행
 - `lsm-rs clean --dry-run [-v]`: macOS/Linux 디스크 용량 확보 가능 항목 미리보기 (`--dry-run` 없이 실행 시 `[y/N]` 확인 후 `[안전]` 항목 정리)
 - `lsm-rs apps`: macOS 설치된 앱(`.app`) 본체 및 연관 `~/Library` 파일 용량 조회
 - `lsm-rs duplicates`: `~/Downloads`, `~/Documents`, `~/Desktop` 내 1MB+ 중복 파일(SHA-256) 탐지
