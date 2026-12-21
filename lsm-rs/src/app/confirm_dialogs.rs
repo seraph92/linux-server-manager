@@ -36,6 +36,7 @@ impl App {
             k @ (DialogKind::HwSmartInstall
             | DialogKind::HwUnmountConfirm(..)
             | DialogKind::HwMountConfirm(..)) => self.confirm_hardware(k),
+            DialogKind::SelfUpdateAndRestart => PendingAction::SelfUpdateAndRestart,
             _ => PendingAction::None,
         }
     }

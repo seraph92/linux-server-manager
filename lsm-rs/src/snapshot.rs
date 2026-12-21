@@ -51,7 +51,12 @@ pub fn run_subcommand(cmd: SubCmd) {
         SubCmd::Clean { dry_run, verbose } => crate::cleanup::run_clean_cli(dry_run, verbose),
         SubCmd::Apps => crate::uninstaller::run_apps_cli(),
         SubCmd::Duplicates => crate::duplicates::run_duplicates_cli(),
-        SubCmd::Update { check, force } => crate::updater::run_update_cli(check, force),
+        SubCmd::Update {
+            check,
+            force,
+            version,
+            list,
+        } => crate::updater::run_update_cli(check, force, version, list),
         SubCmd::Config { lang } => {
             if let Some(code) = lang {
                 if let Some(l) = crate::i18n::Lang::from_str_code(&code) {

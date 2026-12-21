@@ -175,6 +175,8 @@ pub enum DialogKind {
     HwMountDirInput(String),
     HwUnmountConfirm(String),
     HwMountConfirm(String, String),
+    // 자체 업데이트
+    SelfUpdateAndRestart,
 }
 
 /// 탭 키/마우스 핸들러가 메인 App 루프에 요청하는 후속 작업
@@ -205,6 +207,7 @@ pub enum PendingAction {
     OpenCleanupWizard,
     OpenAppUninstaller,
     OpenDuplicateFinder,
+    SelfUpdateAndRestart,
 }
 
 /// 공통 목록 네비게이션 키 이벤트

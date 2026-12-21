@@ -110,6 +110,7 @@ pub struct App {
     pub cleanup_rx: Option<Receiver<Vec<CleanupItem>>>,
     pub apps_rx: Option<Receiver<Vec<InstalledAppInfo>>>,
     pub dup_rx: Option<Receiver<Vec<DuplicateGroup>>>,
+    pub update_rx: Option<Receiver<Option<String>>>,
     pub hit_map: HitMap,
     pub last_overview_tick: Instant,
 
@@ -129,6 +130,10 @@ impl App {
     pub fn new(start_tab: Tab) -> Self {
         let mut overview = OverviewTab::new();
         overview.refresh();
+        let (up_tx, up_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = up_tx.send(crate::updater::check_available_update());
+        });
         Self {
             active_tab: start_tab,
             running: true,
@@ -142,6 +147,7 @@ impl App {
             cleanup_rx: None,
             apps_rx: None,
             dup_rx: None,
+            update_rx: Some(up_rx),
             hit_map: HitMap::default(),
             last_overview_tick: Instant::now(),
             overview,
@@ -197,6 +203,35 @@ impl App {
     }
 
     pub fn periodic_tick(&mut self) {
+        if self.modal.is_none() {
+            if let Some(rx) = &self.update_rx {
+                match rx.try_recv() {
+                    Ok(Some(latest_tag)) => {
+                        self.update_rx = None;
+                        self.modal = Some(Modal::Confirm {
+                            message: if is_ko() {
+                                format!(
+                                    "새 버전 {}이(가) 출시되었습니다 (현재: v{}). 다운로드 후 재시작할까요?",
+                                    latest_tag,
+                                    crate::updater::CURRENT_VERSION
+                                )
+                            } else {
+                                format!(
+                                    "New version {} is available (current: v{}). Download and restart now?",
+                                    latest_tag,
+                                    crate::updater::CURRENT_VERSION
+                                )
+                            },
+                            kind: DialogKind::SelfUpdateAndRestart,
+                        });
+                    }
+                    Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.update_rx = None;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                }
+            }
+        }
         if let Some(Modal::CleanupWizard {
             loading,
             spinner_tick,
@@ -680,6 +715,63 @@ impl App {
             }
             PendingAction::OpenDuplicateFinder => {
                 self.open_duplicate_finder();
+            }
+            PendingAction::SelfUpdateAndRestart => {
+                use std::io::{Read, Write};
+                let _ = crossterm::terminal::disable_raw_mode();
+                let _ = std::io::stdout().write_all(b"\x1b[?1000l\x1b[?1006l");
+                let _ = std::io::stdout().flush();
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    crossterm::event::DisableMouseCapture,
+                    crossterm::terminal::LeaveAlternateScreen
+                );
+                print!("\x1b[2J\x1b[H");
+                let _ = std::io::stdout().flush();
+
+                println!(
+                    "{}",
+                    tr(
+                        "Updating lsm-rs to latest release...",
+                        "lsm-rs를 최신 버전으로 업데이트합니다..."
+                    )
+                );
+                match crate::updater::install_latest_release() {
+                    Ok(tag) => {
+                        println!(
+                            "{} {} — {}",
+                            tr("Updated to", "업데이트 완료:"),
+                            tag,
+                            tr("Restarting...", "재시작 중...")
+                        );
+                        let err = crate::updater::restart_self();
+                        eprintln!("{}", err);
+                    }
+                    Err(e) => {
+                        eprintln!("{}", e);
+                    }
+                }
+                println!(
+                    "\n\x1b[1;36m[{}]\x1b[0m",
+                    tr(
+                        "Press any key to return to the dashboard...",
+                        "아무 키나 누르면 대시보드로 돌아갑니다..."
+                    )
+                );
+                let _ = std::io::stdout().flush();
+                let _ = crossterm::terminal::enable_raw_mode();
+                let mut buf = [0u8; 1];
+                let _ = std::io::stdin().read(&mut buf);
+                let _ = crossterm::terminal::disable_raw_mode();
+
+                let _ = crossterm::terminal::enable_raw_mode();
+                let _ = crossterm::execute!(
+                    std::io::stdout(),
+                    crossterm::terminal::EnterAlternateScreen
+                );
+                let _ = std::io::stdout().write_all(b"\x1b[?1000h\x1b[?1006h");
+                let _ = std::io::stdout().flush();
+                let _ = terminal.clear();
             }
         }
     }
