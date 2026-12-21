@@ -5,7 +5,16 @@
 set -euo pipefail
 
 REPO="seraph92/linux-server-manager"
-TARGET_DIR="${1:-${LSM_INSTALL_DIR:-/usr/local/bin}}"
+EXPLICIT_DIR="${1:-${LSM_INSTALL_DIR:-}}"
+if [[ -n "$EXPLICIT_DIR" ]]; then
+    TARGET_DIR="$EXPLICIT_DIR"
+elif (( EUID == 0 )) || [[ -w "/usr/local/bin" ]]; then
+    TARGET_DIR="/usr/local/bin"
+elif command -v sudo >/dev/null 2>&1 && (sudo -n true 2>/dev/null || id -nG 2>/dev/null | grep -qwE 'sudo|wheel|admin'); then
+    TARGET_DIR="/usr/local/bin"
+else
+    TARGET_DIR="${HOME}/.local/bin"
+fi
 [[ "$TARGET_DIR" != "/" ]] && TARGET_DIR="${TARGET_DIR%/}"
 
 SCRIPT_PATH="${BASH_SOURCE[0]:-}"
@@ -15,7 +24,12 @@ if [[ -n "$SCRIPT_PATH" && -f "$SCRIPT_PATH" ]]; then
 fi
 
 if (( EUID != 0 )) && [[ ! -w "$TARGET_DIR" ]]; then
-    SUDO="sudo"
+    if [[ -z "$EXPLICIT_DIR" && "$TARGET_DIR" == "/usr/local/bin" ]] && ! sudo -v </dev/tty 2>/dev/null; then
+        TARGET_DIR="${HOME}/.local/bin"
+        SUDO=""
+    else
+        SUDO="sudo"
+    fi
 else
     SUDO=""
 fi
@@ -88,5 +102,21 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 else
     echo "  -> Installed ${TARGET_DIR}/lsm-rs (alias: lsm)"
 fi
+
+case ":${PATH}:" in
+    *":${TARGET_DIR}:"*) ;;
+    *)
+        if [[ "$TARGET_DIR" == "${HOME}/.local/bin" ]]; then
+            PROFILE_FILE="${HOME}/.profile"
+            if ! grep -qs '\.local/bin' "$PROFILE_FILE" 2>/dev/null; then
+                printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$PROFILE_FILE"
+                echo "  -> Added ${TARGET_DIR} to PATH in ${PROFILE_FILE}"
+            fi
+            echo "Note: Run 'source ~/.profile' or open a new terminal to use 'lsm' directly."
+        else
+            echo "Note: Add ${TARGET_DIR} to your PATH to run 'lsm' directly."
+        fi
+        ;;
+esac
 
 echo "Done! Run 'lsm-rs' or 'lsm' to start the interactive TUI dashboard."

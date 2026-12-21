@@ -692,19 +692,30 @@ if [ -n "$URL" ]; then
     echo "Error: dcm binary not found in archive." >&2
     exit 1
   fi
-  INSTALL_DIR="$HOME/.local/bin"
-  mkdir -p "$INSTALL_DIR"
-  install -m 755 "$BIN_PATH" "$INSTALL_DIR/dcm"
+  INSTALL_DIR="/usr/local/bin"
+  if [ "$(id -u)" -eq 0 ] || [ -w "$INSTALL_DIR" ]; then
+    install -m 755 "$BIN_PATH" "$INSTALL_DIR/dcm"
+  elif command -v sudo >/dev/null 2>&1 \
+    && (sudo -n true 2>/dev/null || id -nG 2>/dev/null | grep -qwE 'sudo|wheel|admin') \
+    && sudo install -m 755 "$BIN_PATH" "$INSTALL_DIR/dcm"; then
+    :
+  else
+    INSTALL_DIR="$HOME/.local/bin"
+    mkdir -p "$INSTALL_DIR"
+    install -m 755 "$BIN_PATH" "$INSTALL_DIR/dcm"
+  fi
   echo "Installed dcm to $INSTALL_DIR/dcm"
   case ":$PATH:" in
     *":$INSTALL_DIR:"*) ;;
     *)
-      PROFILE_FILE="$HOME/.profile"
-      if ! grep -qs '\.local/bin' "$PROFILE_FILE" 2>/dev/null; then
-        printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$PROFILE_FILE"
-        echo "Added $INSTALL_DIR to PATH in $PROFILE_FILE"
+      if [ "$INSTALL_DIR" = "$HOME/.local/bin" ]; then
+        PROFILE_FILE="$HOME/.profile"
+        if ! grep -qs '\.local/bin' "$PROFILE_FILE" 2>/dev/null; then
+          printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$PROFILE_FILE"
+          echo "Added $INSTALL_DIR to PATH in $PROFILE_FILE"
+        fi
+        echo "Note: Run 'source ~/.profile' or open a new terminal to run 'dcm' directly."
       fi
-      echo "Note: Run 'source ~/.profile' or open a new terminal to run 'dcm' directly."
       ;;
   esac
 elif command -v cargo >/dev/null 2>&1; then
