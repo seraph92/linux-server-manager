@@ -692,8 +692,21 @@ if [ -n "$URL" ]; then
     echo "Error: dcm binary not found in archive." >&2
     exit 1
   fi
-  install -m 755 "$BIN_PATH" "$HOME/.local/bin/dcm"
-  echo "Installed dcm to $HOME/.local/bin/dcm"
+  INSTALL_DIR="$HOME/.local/bin"
+  mkdir -p "$INSTALL_DIR"
+  install -m 755 "$BIN_PATH" "$INSTALL_DIR/dcm"
+  echo "Installed dcm to $INSTALL_DIR/dcm"
+  case ":$PATH:" in
+    *":$INSTALL_DIR:"*) ;;
+    *)
+      PROFILE_FILE="$HOME/.profile"
+      if ! grep -qs '\.local/bin' "$PROFILE_FILE" 2>/dev/null; then
+        printf '\nexport PATH="$HOME/.local/bin:$PATH"\n' >> "$PROFILE_FILE"
+        echo "Added $INSTALL_DIR to PATH in $PROFILE_FILE"
+      fi
+      echo "Note: Run 'source ~/.profile' or open a new terminal to run 'dcm' directly."
+      ;;
+  esac
 elif command -v cargo >/dev/null 2>&1; then
   echo "No matching prebuilt binary for ${OS}/${ARCH}. Installing via cargo..."
   cargo install --git https://github.com/seraph92/docker-container-manager.git

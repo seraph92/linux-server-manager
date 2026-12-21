@@ -458,15 +458,22 @@ impl DockerTab {
     }
 }
 
-/// 시스템 PATH 또는 ~/.local/bin 에서 `dcm` 실행 파일 경로 탐색
+/// 시스템 PATH 또는 기본 설치 경로(~/.local/bin, /usr/local/bin, ~/.cargo/bin)에서 `dcm` 탐색
 pub fn find_dcm_bin() -> Option<String> {
     if command_exists("dcm") {
         return Some("dcm".to_string());
     }
+    let sys_bin = std::path::Path::new("/usr/local/bin/dcm");
+    if sys_bin.is_file() {
+        return Some(sys_bin.to_string_lossy().to_string());
+    }
     if let Ok(home) = std::env::var("HOME") {
-        let local_bin = std::path::PathBuf::from(home).join(".local/bin/dcm");
-        if local_bin.is_file() {
-            return Some(local_bin.to_string_lossy().to_string());
+        let home_path = std::path::PathBuf::from(home);
+        for rel in [".local/bin/dcm", ".cargo/bin/dcm"] {
+            let cand = home_path.join(rel);
+            if cand.is_file() {
+                return Some(cand.to_string_lossy().to_string());
+            }
         }
     }
     None
